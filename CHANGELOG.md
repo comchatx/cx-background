@@ -2,4 +2,10 @@
 
 ## 0.1.0
 
-- REPLACE
+- A new extension, `extensions/background-cards.ts`, writes one card a background job in the board's tab 后台任务, which `@comchatx/cx-schedule` draws under 后台命令. A job is a `bash` command that `pi-background` moved to the background, or a `bg_run` job. A card carries the command, when it started, how it ended and when.
+- The page's stop key (■) goes through pi-background's own `/bg kill`, which pi runs as a command, recording no message. Its remove key (×) removes an ended row.
+- Each job stops at its time limit, counted from the command's start: the `timeout` written on the `bash` call, else 30 minutes; every `bg_run` job at 30 minutes. cx is told and woken when a job stops at its limit.
+- A turn the seller stops stops the jobs that moved or started in it.
+- A job a reload, a new conversation or the box's stop cut short is told to cx with the seller's next message, and its row shows it stopped.
+- While a job runs, the extension sets the platform's work-in-hand key `comchatx.work/background` to pi-background's own count of running jobs, so the box stays on and the steward's own reloads wait.
+- The skill `cx-background` says each job's limit, what the seller sees and can stop, and what ends a running job.
