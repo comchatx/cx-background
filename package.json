@@ -1,31 +1,31 @@
 {
   "name": "@comchatx/cx-background",
   "version": "0.1.0",
-  "description": "REPLACE: the card's line in English, from the copy seat.",
+  "description": "Lets cx keep working while long commands run.",
   "license": "MIT",
   "author": "ComChatX",
   "comchatx": {
-    "name": "REPLACE: the name the Plugins page prints, from the copy seat",
-    "nameZh": "REPLACE: the Chinese name, from the copy seat",
-    "about": "REPLACE: the card's line in Chinese, from the copy seat",
+    "name": "Background Commands",
+    "nameZh": "后台命令",
+    "about": "让 cx 在耗时长的命令运行时接着做事。",
     "skills": {
       "cx-background": {
-        "en": "REPLACE: what the skill tells cx, in English, from the copy seat",
-        "zh": "REPLACE: what the skill tells cx, in Chinese, from the copy seat"
+        "en": "Tells cx how long a background command may run, and what stops it.",
+        "zh": "告诉 cx 后台命令能运行多久、什么会让它停止。"
       }
     },
     "notices": {
       "background-job": {
-        "zh": "REPLACE: heading of pi-background's end report, from the copy seat",
-        "en": "REPLACE"
+        "zh": "后台命令已结束",
+        "en": "Background command ended"
       },
       "cx-background.lost": {
-        "zh": "REPLACE: heading of the lost-job notice, from the copy seat",
-        "en": "REPLACE"
+        "zh": "后台命令已中断",
+        "en": "Background command interrupted"
       },
       "cx-background.limit": {
-        "zh": "REPLACE: heading of the limit notice, from the copy seat",
-        "en": "REPLACE"
+        "zh": "后台命令达到时间上限，已停止",
+        "en": "Background command stopped at the time limit"
       }
     },
     "mark": {
