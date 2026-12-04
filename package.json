@@ -28,9 +28,7 @@
         "en": "Background command stopped at the time limit"
       }
     },
-    "mark": {
-      "line": "REPLACE: the designer's mark"
-    },
+    "mark": {"draw":[{"d":"M4.4 6.2L10.8 12L4.4 17.8","width":3.2},{"d":"M12.9 17.8H19.8","width":3.2}]},
     "section": "extensions",
     "order": 40,
     "builds": [
