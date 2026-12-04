@@ -1,40 +1,52 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
+import { loadPackage, scratch } from "./pi.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; files: unknown; comchatx: { skills: Record<string, unknown> } };
-const scratches: string[] = [];
-afterEach(() => { for (const scratch of scratches.splice(0)) rmSync(scratch, { recursive: true, force: true }); });
+const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
-const walk = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(directory, entry.name)) : [join(directory, entry.name)]));
-
-it("the pinned pi lists the package's skills as its manifest names them, with nothing it could not read", async () => {
-  const home = mkdtempSync(join(tmpdir(), "pi-package-"));
-  scratches.push(home);
-  const agentDir = join(home, "agent");
-  const cwd = join(home, "project");
-  for (const directory of [agentDir, cwd]) mkdirSync(directory);
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "always", packages: [ROOT] }));
-  const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: SettingsManager.create(cwd, agentDir) });
-  await loader.reload();
-  const { skills, diagnostics } = loader.getSkills();
-  expect(diagnostics).toEqual([]);
-  expect(manifest.pi).toEqual({ skills: ["./skills"] });
-  // The Plugins page names a package's skills from its `comchatx` field alone.
-  expect(skills.map((skill) => skill.name).sort()).toEqual(Object.keys(manifest.comchatx.skills).sort());
-  for (const skill of skills) expect(skill.description.trim(), skill.name).not.toBe("");
+it("the pinned pi loads the one skill named for the package, and its one extension", async () => {
+  const { loader, extensions, errors } = await loadPackage(ROOT);
+  expect(errors).toEqual([]);
+  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "background-cards.ts")]);
+  const skills = loader.getSkills();
+  expect(skills.diagnostics).toEqual([]);
+  expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-background", join(ROOT, "skills", "cx-background", "SKILL.md")]]);
+  expect(Object.keys(manifest()["comchatx"]["skills"])).toEqual(["cx-background"]);
 });
 
-it("ships its skills, its README in English and in Chinese and its license, and nothing else", () => {
-  // npm 12 keys its answer by the package's name; earlier ones answer a list.
-  const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
-  const packed = Array.isArray(answer) ? answer : Object.values(answer);
-  const skills = walk(join(ROOT, "skills")).map((path) => relative(ROOT, path));
-  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "package.json", ...skills].sort());
-  expect(manifest.files).toEqual(["skills", "README.zh-CN.md"]);
+it("is @comchatx/cx-background, and its skill says how it installs, that it needs pi-background, and how cx tells it is not installed", async () => {
+  expect([manifest()["name"], manifest()["repository"]["url"]]).toEqual(["@comchatx/cx-background", "git+https://github.com/comchatx/cx-background.git"]);
+  const { loader } = await loadPackage(ROOT);
+  const [skill] = loader.getSkills().skills;
+  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-background` run in /tenant (without -l it is gone at the box's next start)");
+  expect(skill!.description).toContain("cx-background needs `pi-background`: where no `bg_run` tool is there, it is not installed");
+});
+
+it("names pi-background and cx-schedule as required, carries no copy of either, declares no page, and ships its extension, skill and READMEs", () => {
+  expect(manifest()["comchatx"]["builds"]).toEqual(["pi-background", "@comchatx/cx-schedule"]);
+  expect(manifest()["comchatx"]["board"]).toBeUndefined();
+  expect(manifest()["dependencies"]).toBeUndefined();
+  expect(manifest()["bundleDependencies"]).toBeUndefined();
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/background-cards.ts"], skills: ["./skills"] });
+  // The version the tests pin is the version whose English the extension reads.
+  expect(manifest()["devDependencies"]["pi-background"]).toBe("0.4.10");
+  const out = scratch();
+  const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
+  const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/background-cards.ts", "package.json", "skills/cx-background/SKILL.md"]);
+}, 60_000);
+
+it("heads its two notices and pi-background's end report, by the customType pi records each under", () => {
+  expect(Object.keys(manifest()["comchatx"]["notices"]).sort()).toEqual(["background-job", "cx-background.limit", "cx-background.lost"]);
+  const source = readFileSync(join(ROOT, "extensions", "background-cards.ts"), "utf8");
+  expect(source).toContain('customType: "cx-background.lost"');
+  expect(source).toContain('customType: "cx-background.limit"');
+});
+
+it("writes its rows in the board's tab 后台任务, the tab cx-schedule declares and draws", () => {
+  expect(readFileSync(join(ROOT, "extensions", "background-cards.ts"), "utf8")).toContain('export const TAB = "后台任务";');
 });

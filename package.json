@@ -1,25 +1,61 @@
 {
-  "name": "@comchatx/cx-replace-me",
+  "name": "@comchatx/cx-background",
   "version": "0.1.0",
-  "description": "REPLACE: the card's line in English, written by the copy page the guide names.",
+  "description": "Lets cx keep working while long commands run.",
   "license": "MIT",
   "author": "ComChatX",
-  "homepage": "https://github.com/comchatx/cx-replace-me#readme",
+  "comchatx": {
+    "name": "Background Commands",
+    "nameZh": "后台命令",
+    "about": "让 cx 在耗时长的命令运行时接着做事。",
+    "skills": {
+      "cx-background": {
+        "en": "Tells cx how long a background command may run, and what stops it.",
+        "zh": "告诉 cx 后台命令能运行多久、什么会让它停止。"
+      }
+    },
+    "notices": {
+      "background-job": {
+        "zh": "后台命令已结束",
+        "en": "Background command ended"
+      },
+      "cx-background.lost": {
+        "zh": "后台命令已中断",
+        "en": "Background command interrupted"
+      },
+      "cx-background.limit": {
+        "zh": "后台命令达到时间上限，已停止",
+        "en": "Background command stopped at the time limit"
+      }
+    },
+    "mark": {"draw":[{"d":"M4.4 6.2L10.8 12L4.4 17.8","width":3.2},{"d":"M12.9 17.8H19.8","width":3.2}]},
+    "section": "extensions",
+    "order": 40,
+    "builds": [
+      "pi-background",
+      "@comchatx/cx-schedule"
+    ]
+  },
+  "homepage": "https://github.com/comchatx/cx-background#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/comchatx/cx-replace-me.git"
+    "url": "git+https://github.com/comchatx/cx-background.git"
   },
-  "bugs": "https://github.com/comchatx/cx-replace-me/issues",
+  "bugs": "https://github.com/comchatx/cx-background/issues",
   "keywords": [
     "pi-package"
   ],
   "type": "module",
   "pi": {
+    "extensions": [
+      "./extensions/background-cards.ts"
+    ],
     "skills": [
       "./skills"
     ]
   },
   "files": [
+    "extensions",
     "skills",
     "README.zh-CN.md"
   ],
@@ -27,30 +63,24 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "comchatx": {
-    "name": "REPLACE: the name the Plugins page prints",
-    "about": "REPLACE: the card's line in Chinese",
-    "mark": {
-      "line": "REPLACE"
-    },
-    "section": "REPLACE",
-    "order": 0,
-    "skills": {
-      "cx-replace-me": {
-        "about": {
-          "en": "REPLACE: what the skill tells cx, in English",
-          "zh": "REPLACE: what the skill tells cx, in Chinese"
-        }
-      }
-    },
-    "builds": [
-      "REPLACE"
-    ]
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "@types/node": "26.2.0",
+    "pi-background": "0.4.10",
+    "typebox": "1.3.27",
     "typescript": "7.0.2",
     "vitest": "4.1.11"
+  },
+  "overrides": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-mcp": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-codemode": "1.7.0",
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-telemetry": "1.7.0"
   }
 }
