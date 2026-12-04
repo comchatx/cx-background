@@ -225,16 +225,32 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     return true;
   };
 
-  const ended = (job: string, status: "exited" | "killed" | "failed", exit?: number): void => {
+  /** Draws a job's end from pi-background's record; `closing` at a runtime's end, which only sets the drawing, for its writer to save. */
+  const ended = (job: string, status: "exited" | "killed" | "failed", exit: number | undefined, closing: boolean): Card | undefined => {
     const one = live.get(job);
-    if (one === undefined || one.card.status !== "running") return;
+    if (one === undefined || one.card.status !== "running") return undefined;
     clearTimeout(one.timer);
     one.card = { ...one.card, status, ...(exit === undefined ? {} : { exit }), end: new Date().toISOString() };
+    if (closing) return one.card;
     tell(count());
     if (status === "killed" && one.limited) {
       pi.sendMessage({ customType: "cx-background.limit", display: true, content: limitText(one.card, one.limit) }, { triggerTurn: true, deliverAs: "followUp" });
     }
     save(one.card);
+    return one.card;
+  };
+  /** The ends pi-background has recorded in the conversation since the last read, drawn on their jobs. */
+  const reconcile = (context: ExtensionContext, closing: boolean): Card[] => {
+    const drawn: Card[] = [];
+    const entries = context.sessionManager.getEntries();
+    for (const entry of entries.slice(seen)) {
+      if (entry.type !== "custom_message" || entry.customType !== "background-job") continue;
+      const end = endOf(String((entry.details as { headline?: unknown } | undefined)?.headline ?? ""));
+      const card = end === undefined ? undefined : ended(end.job, end.status, end.exit, closing);
+      if (card !== undefined) drawn.push(card);
+    }
+    seen = entries.length;
+    return drawn;
   };
   /**
    * pi-background's ends, read from the conversation's entries: a kill and a group's first success fire no hook another package hears.
@@ -243,13 +259,7 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   const look = (): void => {
     if (ctx === undefined) return;
     tell(count());
-    const entries = ctx.sessionManager.getEntries();
-    for (const entry of entries.slice(seen)) {
-      if (entry.type !== "custom_message" || entry.customType !== "background-job") continue;
-      const end = endOf(String((entry.details as { headline?: unknown } | undefined)?.headline ?? ""));
-      if (end !== undefined) ended(end.job, end.status, end.exit);
-    }
-    seen = entries.length;
+    reconcile(ctx, false);
     if (running().length === 0) { clearInterval(ticker); ticker = undefined; }
   };
   const follow = (): void => { ticker ??= setInterval(look, 1000); };
@@ -362,12 +372,15 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     ticker = undefined;
     for (const one of live.values()) clearTimeout(one.timer);
     if (ctx?.hasUI) ctx.ui.setWidget(WORK_KEY, undefined);
+    // An end pi already recorded is drawn as it ended, never as cut. A limit's stop drawn here goes without the limit message: no turn
+    // can start in a runtime that is ending, and pi-background's own record of the kill is in the conversation.
+    const drawn = ctx === undefined ? [] : reconcile(ctx, true);
     ctx = undefined;
     const cut = running().map((one) => ({ ...one.card, status: "cut" as const, cause: event.reason, told: false }));
     live.clear();
     calls.clear();
     owed = [];
-    for (const card of cut) save(card);
+    for (const card of [...drawn, ...cut]) save(card);
   });
 }
 

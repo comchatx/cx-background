@@ -74,7 +74,7 @@ it("a command that ends before it would move leaves no row, and a bg_run job's e
   }
 }, 30_000);
 
-it("a watch's match leaves its row running; the stop key's /bg kill stops it with no model call and no entry; the remove key's command removes only an ended row", async () => {
+it("a watch's match leaves its row running; the stop key's /bg kill stops it with no model call, its one entry pi-background's record; the remove key's command removes only an ended row", async () => {
   const pi = await rig();
   try {
     pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "echo ready; sleep 30", wake_on: "ready" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
@@ -369,6 +369,49 @@ it("a limit's report that pi holds back while a turn streams still ends the row,
     await turn;
     await pi.card("killed");
     await until(() => (pi.custom("cx-background.limit").length === 1 ? true : undefined), "cx told of the limit");
+    await pi.session.reload();
+    expect(pi.cards()[0]!.status).toBe("killed");
+    expect(pi.custom("cx-background.lost")).toEqual([]);
+  } finally {
+    release();
+    await turn.catch(() => undefined);
+    await pi.close();
+  }
+}, 30_000);
+
+it("a stop pi has recorded, with a reload before the row is drawn, is drawn as it ended and is not told as lost", async () => {
+  const pi = await rig(undefined, { session: "new" });
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 15" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
+    await pi.session.prompt("start");
+    const running = await pi.card("running");
+    await pi.session.prompt("/bg kill bg1");
+    await until(() => pi.custom("background-job").find((one) => (one.details as { headline: string }).headline.startsWith("bg1 killed")), "the recorded kill", 40);
+    expect(upstream()).toBe(0);
+    await pi.session.reload();
+    expect(pi.cards()).toEqual([{ ...running, status: "killed", end: expect.any(String) }]);
+    expect(pi.custom("cx-background.lost")).toEqual([]);
+  } finally {
+    await pi.close();
+  }
+}, 20_000);
+
+it("a limit's report held back by a streaming turn, with a reload before it is drawn, is drawn killed and is not told as lost", async () => {
+  const pi = await rig(1, { session: "new" });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((done) => { release = done; });
+  pi.faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 12" })], { stopReason: "toolUse" }),
+    async () => { await held; return fauxAssistantMessage([fauxText("Noted.")]); },
+    ...pi.answers(4),
+  ]);
+  const turn = pi.session.prompt("run then hold");
+  try {
+    await pi.card("running");
+    await until(() => (upstream() === 0 ? true : undefined), "the job stopped at its limit", 120);
+    release();
+    await turn;
+    expect(pi.cards()[0]!.status).toBe("running");
     await pi.session.reload();
     expect(pi.cards()[0]!.status).toBe("killed");
     expect(pi.custom("cx-background.lost")).toEqual([]);

@@ -63,4 +63,3 @@ it("finds the person's board as cx-schedule does: the one the computer names, el
   mkdirSync(join(cwd, "board", "other"));
   expect(personDir(cwd, undefined)).toBeUndefined();
 });
-
