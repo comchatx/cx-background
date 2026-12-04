@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -15,12 +15,9 @@ export const RUNNING = Symbol.for("pi-background.running");
 /** A command's limit when cx wrote none, and every `bg_run` job's: a job in the background keeps the computer on. */
 export const LIMIT_SECONDS = 30 * 60;
 const PREFIX = "command-";
-/** pi-background writes its own `[bg] killed` line into a job's log just after the stop; a write later than this is another job's. */
-const KEPT_SLACK_MS = 5000;
 /** Node's longest timer; a longer limit is held to it rather than firing at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
-/** Ticks the end reader keeps reading after pi-background's count falls to zero: its end report follows the count by a moment. */
-const GRACE_TICKS = 5;
+
 const PERSON = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 /** pi-background's moved bash result: `… moved to the background as bg3. …` ending `log: <path>`. */
 const MOVED = /moved to the background as (bg\d+)\./;
@@ -135,23 +132,11 @@ const shown = (command: string): string => {
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 };
 
-/**
- * What cx is told of jobs a reload, a new conversation or the computer stopping cut short, in pi-background's own register. A moved
- * command's id starts again after a reload, so its log's path may be written again by a later job: the log is named only while it is
- * still the job's (`kept`).
- */
-export function lostText(cards: readonly Card[], kept: (card: Card) => boolean = () => true): string {
+/** What cx is told of jobs a reload, a new conversation or the computer stopping cut short, in pi-background's own register. */
+export function lostText(cards: readonly Card[]): string {
   return cards.map((card) =>
-    `Background job lost: ${card.job} (${shown(card.command)}), started ${minute(card.start)}, was stopped when ${card.cause === undefined ? "cx's computer stopped" : CAUSE_WORDS[card.cause]}; it did not finish. ${kept(card) ? `Its output so far is in its log, until another background job reuses that path: ${card.log}` : "Its output is gone."}`,
+    `Background job lost: ${card.job} (${shown(card.command)}), started ${minute(card.start)}, was stopped when ${card.cause === undefined ? "cx's computer stopped" : CAUSE_WORDS[card.cause]}; it did not finish.`,
   ).join("\n");
-}
-
-/** Whether a cut job's log is still its own: there, and not written since the job was cut. A log under another pid is not written by this process. */
-export function logKept(card: Card, pid: number = process.pid): boolean {
-  let written: number;
-  try { written = statSync(card.log).mtimeMs; } catch { return false; }
-  if (card.end === undefined) return card.pid !== pid;
-  return written <= Date.parse(card.end) + KEPT_SLACK_MS;
 }
 
 /** What cx is told when a job reaches its limit: pi-background records a kill without waking cx, so the package says it. */
@@ -196,7 +181,6 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   let ctx: ExtensionContext | undefined;
   let watcher: FSWatcher | undefined;
   let ticker: NodeJS.Timeout | undefined;
-  let quiet = 0;
   let seen = 0;
   let run = 0;
   let shownCount: number | undefined;
@@ -252,12 +236,11 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   };
   /**
    * pi-background's ends, read from the conversation's entries: a kill and a group's first success fire no hook another package hears.
-   * Read while pi-background counts a job, and a few ticks after, since its report follows the count.
+   * Read for as long as a card of this process is drawn running, since pi holds a report back while a turn streams.
    */
   const look = (): void => {
     if (ctx === undefined) return;
-    const n = count();
-    tell(n);
+    tell(count());
     const entries = ctx.sessionManager.getEntries();
     for (const entry of entries.slice(seen)) {
       if (entry.type !== "custom_message" || entry.customType !== "background-job") continue;
@@ -265,13 +248,9 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
       if (end !== undefined) ended(end.job, end.status, end.exit);
     }
     seen = entries.length;
-    quiet = n > 0 ? 0 : quiet + 1;
-    if (quiet >= GRACE_TICKS) { clearInterval(ticker); ticker = undefined; }
+    if (running().length === 0) { clearInterval(ticker); ticker = undefined; }
   };
-  const follow = (): void => {
-    quiet = 0;
-    ticker ??= setInterval(look, 1000);
-  };
+  const follow = (): void => { ticker ??= setInterval(look, 1000); };
 
   const begin = (job: string, log: string, started: Started, seconds: number): void => {
     const card: Card = { file: fileOf(process.pid, job, started.start), log, pid: process.pid, job, command: started.command, start: new Date(started.start).toISOString(), status: "running" };
@@ -310,41 +289,48 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     if (last?.stopReason !== "aborted") return;
     for (const one of running()) if (one.run === run) kill(one.card.job);
   });
-  /** The seller's first message makes pi write the conversation's file, with the notice in it. */
-  pi.on("message_end", (event) => {
-    if (event.message.role !== "user" || owed.length === 0) return;
+  /** pi writes a new conversation's file once it holds the seller's message and cx's answer, the notice with them; by `turn_end` both are written. */
+  const settle = (): void => {
+    const file = ctx?.sessionManager.getSessionFile();
+    if (owed.length === 0 || file === undefined || !existsSync(file)) return;
     for (const card of owed) save({ ...card, told: true });
     owed = [];
-  });
+  };
+  pi.on("turn_end", settle);
+  pi.on("agent_end", settle);
 
-  /** The page's presses, taken before any card is written: ■ only on a job live in this process, × only where none is; each press then cleared. */
+  /**
+   * The page's presses, taken before any card is written. A press is its card's file name: ■ only where that name is a job running in
+   * this process, × only where it is not; nothing else on the card decides. Each press is then cleared.
+   */
   const pressed = (): void => {
     if (tab === undefined) return;
     for (const card of cardsIn(tab)) {
       if (card.press === undefined) continue;
       const { press, ...rest } = card;
-      const one = live.get(card.job);
-      const own = one !== undefined && one.card.file === card.file ? one : undefined;
+      const own = [...live.values()].find((one) => one.card.file === card.file);
       const alive = own !== undefined && own.card.status === "running";
-      if (press === "stop" && alive) kill(card.job);
+      if (press === "stop" && alive) kill(own.card.job);
       if (press === "remove" && !alive) {
         try { rmSync(join(tab, card.file), { force: true }); } catch (error) { warn(`remove ${card.file}`, `could not remove ${card.file}: ${String(error)}`); }
-        if (own !== undefined) live.delete(card.job);
+        if (own !== undefined) live.delete(own.card.job);
         continue;
       }
       save(own?.card ?? rest);
     }
   };
 
-  /** Tells cx of cut jobs: once pi has the notice in a conversation it has written, the cards are marked told; till then they stay owed. */
+  /**
+   * Tells cx of cut jobs. The cards are marked told only once pi has the notice in the conversation's file: at once where the file
+   * exists, else once pi first writes it. A card whose mark cannot be written is told again at the next start.
+   */
   const tellLost = (context: ExtensionContext, lost: readonly Card[]): void => {
-    const content = lostText(lost, (card) => logKept(card));
+    const content = lostText(lost);
     pi.sendMessage({ customType: "cx-background.lost", display: true, content });
-    const entries = context.sessionManager.getEntries();
-    const delivered = entries.some((entry) => entry.type === "custom_message" && entry.customType === "cx-background.lost" && entry.content === content);
+    const delivered = context.sessionManager.getEntries().some((entry) => entry.type === "custom_message" && entry.customType === "cx-background.lost" && entry.content === content);
     if (!delivered) return;
-    const written = entries.some((entry) => entry.type === "message" && (entry.message.role === "user" || entry.message.role === "assistant"));
-    if (written) for (const card of lost) save({ ...card, told: true });
+    const file = context.sessionManager.getSessionFile();
+    if (file === undefined || existsSync(file)) for (const card of lost) save({ ...card, told: true });
     else owed = [...lost];
   };
 
@@ -377,8 +363,7 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     for (const one of live.values()) clearTimeout(one.timer);
     if (ctx?.hasUI) ctx.ui.setWidget(WORK_KEY, undefined);
     ctx = undefined;
-    const end = new Date().toISOString();
-    const cut = running().map((one) => ({ ...one.card, status: "cut" as const, end, cause: event.reason, told: false }));
+    const cut = running().map((one) => ({ ...one.card, status: "cut" as const, cause: event.reason, told: false }));
     live.clear();
     calls.clear();
     owed = [];
