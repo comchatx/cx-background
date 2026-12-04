@@ -40,19 +40,20 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[] = 
   const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: options.session === undefined ? SessionManager.inMemory(cwd) : options.session === "new" ? SessionManager.create(cwd, sessions) : SessionManager.open(options.session, sessions),
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }) } as never);
   const notices: string[] = [];
+  const errors: string[] = [];
   const widgets = new Map<string, readonly string[] | undefined>();
   const quiet = ["select", "confirm", "input", "onTerminalInput", "setStatus", "setWorkingMessage", "setWorkingVisible", "setWorkingIndicator", "setHiddenThinkingLabel",
     "setFooter", "setHeader", "setTitle", "pasteToEditor", "setEditorText", "getEditorText", "editor", "addAutocompleteProvider", "setEditorComponent",
     "getEditorComponent", "getAllThemes", "getTheme", "setTheme", "getToolsExpanded", "setToolsExpanded"];
   const ui = {
     ...Object.fromEntries(quiet.map((name) => [name, () => undefined])),
-    notify: (words: string) => { notices.push(words); },
+    notify: (words: string, type?: string) => { notices.push(words); if (type === "error") errors.push(words); },
     setWidget: (key: string, lines: unknown) => { widgets.set(key, Array.isArray(lines) ? lines : undefined); },
   };
   // As the box binds it: RPC, where pi-background does not hold the turn for its jobs.
   await session.bindExtensions({ uiContext: ui, mode: "rpc" } as never);
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
-  return { session, faux, home, cwd, person, notices, widgets, close };
+  return { session, faux, home, cwd, person, notices, errors, widgets, close };
 }
 
 type Message = { readonly role: string; readonly customType?: string; readonly content?: unknown; readonly details?: unknown; readonly toolName?: string; readonly isError?: boolean };

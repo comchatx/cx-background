@@ -21,3 +21,5 @@ REPLACE
 ## What it needs
 
 REPLACE
+
+The stop and remove keys on the 后台任务 page need pi-background's `/bg` command and a ComChatX platform that lets a page call a plugin's command; without that the rows are shown with no keys.

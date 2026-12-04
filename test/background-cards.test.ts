@@ -23,13 +23,13 @@ it("reads a moved bash result's job and log, and nothing from an ordinary result
   expect(movedOf("moved to the background as bg7. but no log line")).toBeUndefined();
 });
 
-it("a card's facts are one JSON line each and read back as written, with the page's press", () => {
+it("a card's facts are one JSON line each and read back as written; a field it does not know is not read", () => {
   const card: Card = { file: fileOf(812, "bg2", 1764844920000), log: "/tmp/pi-bg/812-bg2.log", pid: 812, job: "bg2", command: "python3 pull.py \"a: b\"\nnext", start: "2025-12-04T10:42:00.000Z", status: "exited", exit: 3, end: "2025-12-04T10:44:00.000Z" };
   expect(card.file).toBe("command-812-bg2-1764844920000.md");
   const text = cardText(card);
   expect(text).toBe('---\nkind: "command"\nlog: "/tmp/pi-bg/812-bg2.log"\npid: 812\njob: "bg2"\ncommand: "python3 pull.py \\"a: b\\"\\nnext"\nstart: "2025-12-04T10:42:00.000Z"\nstatus: "exited"\nexit: 3\nend: "2025-12-04T10:44:00.000Z"\n---\n');
   expect(readCard(card.file, text)).toEqual(card);
-  expect(readCard(card.file, text.replace(/\n---\n$/, '\npress: "remove"\n---\n'))).toEqual({ ...card, press: "remove" });
+  expect(readCard(card.file, text.replace(/\n---\n$/, '\npress: "remove"\n---\n'))).toEqual(card);
   expect(readCard("schedule-x.md", '---\nkind: "task"\nid: "x"\n---\n')).toBeUndefined();
 });
 

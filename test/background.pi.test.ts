@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import { backgroundCards, cardText, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
+import { backgroundCards, cardText, COMMAND, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
 import { box, messages, textOf, until } from "./box.js";
 
 // pi itself, in-process, on a scripted model, with pi-background 0.4.10 and this package's extension, bound as the box binds it (RPC).
@@ -22,11 +22,10 @@ async function rig(limit?: number, options: Parameters<typeof box>[1] & { readon
     }
   };
   const card = (status: string): Promise<Card> => until(() => cards().find((one) => one.status === status), `a ${status} card`);
-  const press = (one: Card, what: string): void => { writeFileSync(join(tab, one.file), cardText(one).replace(/\n---\n$/, `\npress: ${JSON.stringify(what)}\n---\n`)); };
   const custom = (type: string) => messages(pi.session).filter((one) => one.customType === type);
   /** Enough scripted answers for the turns pi-background's and this package's messages wake. */
   const answers = (n: number) => Array.from({ length: n }, () => fauxAssistantMessage([fauxText("Noted.")]));
-  return { ...pi, tab, cards, card, press, custom, answers };
+  return { ...pi, tab, cards, card, custom, answers };
 }
 
 it("a bash command that moves to the background is a running row, with the work-in-hand key; its exit ends the row and clears the key", async () => {
@@ -75,29 +74,88 @@ it("a command that ends before it would move leaves no row, and a bg_run job's e
   }
 }, 30_000);
 
-it("a watch's match leaves its row running; ■ stops it through /bg kill with no model call; × removes an ended row and only an ended one", async () => {
+it("a watch's match leaves its row running; the stop key's /bg kill stops it with no model call and no entry; the remove key's command removes only an ended row", async () => {
   const pi = await rig();
   try {
     pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "echo ready; sleep 30", wake_on: "ready" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
     await pi.session.prompt("start the server");
     await until(() => (pi.custom("background-job").some((one) => /matched/.test((one.details as { headline: string }).headline)) ? true : undefined), "the match");
     const running = await pi.card("running");
-    // × on a running row is not taken: the row is written again without the press.
-    pi.press(running, "remove");
-    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the press dropped");
-    expect(pi.cards()[0]!.status).toBe("running");
+    const key = running.file.slice("command-".length, -".md".length);
+    // × on a running row: an error notice, which the platform answers the page as not done.
+    await pi.session.prompt(`/${COMMAND} remove ${key}`);
+    expect(pi.errors).toEqual(["bg1 is still running"]);
+    expect(pi.cards()).toEqual([running]);
     const calls = pi.faux.state.callCount;
-    pi.press(running, "stop");
+    const entries = pi.session.sessionManager.getEntries().length;
+    // ■, as the platform runs the page's command: the text of an RPC prompt.
+    await pi.session.prompt("/bg kill bg1");
     const stopped = await pi.card("killed");
     expect(stopped.end).toBeDefined();
     expect(pi.faux.state.callCount).toBe(calls);
     expect(messages(pi.session).filter((one) => one.role === "user").map((one) => textOf(one.content))).toEqual(["start the server"]);
-    pi.press(stopped, "remove");
-    await until(() => (pi.cards().length === 0 ? true : undefined), "the row removed");
+    // pi-background's own record of the kill is the one entry added.
+    expect(pi.session.sessionManager.getEntries().slice(entries).map((one) => (one.type === "custom_message" ? one.customType : one.type))).toEqual(["background-job"]);
+    // An id already ended, or none: pi-background says so in a notice that is no error, so the page hears done; the row already reads ended.
+    await pi.session.prompt("/bg kill bg1");
+    await pi.session.prompt("/bg kill bg7");
+    expect(pi.notices).toEqual(expect.arrayContaining(["Stopping bg1", "bg1 already killed", "No background job bg7; there's bg1"]));
+    expect(pi.errors).toEqual(["bg1 is still running"]);
+    await pi.session.prompt(`/${COMMAND} remove ${key}`);
+    expect(pi.cards()).toEqual([]);
+    // A row already gone is done.
+    await pi.session.prompt(`/${COMMAND} remove ${key}`);
+    expect(pi.errors).toEqual(["bg1 is still running"]);
+    expect(pi.faux.state.callCount).toBe(calls);
   } finally {
     await pi.close();
   }
 }, 30_000);
+
+it("the stop key's /bg kill stops a job while a turn is under way, with no model call", async () => {
+  const pi = await rig();
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((done) => { release = done; });
+  pi.faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 30" })], { stopReason: "toolUse" }),
+    async () => { await held; return fauxAssistantMessage([fauxText("Still going.")]); },
+    ...pi.answers(2),
+  ]);
+  const turn = pi.session.prompt("go");
+  try {
+    await pi.card("running");
+    const calls = pi.faux.state.callCount;
+    await pi.session.prompt("/bg kill bg1");
+    await until(() => (upstream() === 0 ? true : undefined), "the job stopped mid-turn");
+    expect(pi.faux.state.callCount).toBe(calls);
+    release();
+    await turn;
+    await pi.card("killed");
+  } finally {
+    release();
+    await turn.catch(() => undefined);
+    await pi.close();
+  }
+}, 30_000);
+
+it("the remove key's command refuses words that are no row's key, and removes a cut row from an earlier runtime", async () => {
+  const pi = await rig();
+  try {
+    pi.faux.setResponses(pi.answers(2));
+    const start = "2026-12-04T10:42:00.000Z";
+    const left: Card = { file: `command-4242-bg2-${Date.parse(start)}.md`, log: "/tmp/pi-bg/4242-bg2.log", pid: 4242, job: "bg2", command: "npm run build", start, status: "cut", cause: "reload", told: true };
+    writeFileSync(join(pi.tab, left.file), cardText(left));
+    await pi.session.prompt(`/${COMMAND} remove ../../etc`);
+    await pi.session.prompt(`/${COMMAND} bg2`);
+    expect(pi.errors).toEqual([`Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>`, `Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>`]);
+    expect(pi.cards()).toEqual([left]);
+    await pi.session.prompt(`/${COMMAND} remove 4242-bg2-${Date.parse(start)}`);
+    expect(pi.cards()).toEqual([]);
+    expect(pi.faux.state.callCount).toBe(0);
+  } finally {
+    await pi.close();
+  }
+}, 20_000);
 
 it("a moved command stops at the limit cx wrote, counted from its own start, and cx is told and woken", async () => {
   const pi = await rig();
@@ -263,38 +321,16 @@ it("a job keeps its work-in-hand key and its limit when its row cannot be writte
   }
 }, 20_000);
 
-it("where /bg is not registered, nothing is sent to pi as text: ■ is cleared off the card, and the limit cannot stop the job", async () => {
+it("where /bg is not registered, the limit sends nothing to pi as text and cannot stop the job", async () => {
   const pi = await rig(1, { bare: true });
   try {
     pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 4" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
     await pi.session.prompt("go");
-    const running = await pi.card("running");
-    pi.press(running, "stop");
-    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the press cleared");
+    await pi.card("running");
     await new Promise((done) => setTimeout(done, 1500));
     expect(upstream()).toBe(1);
     expect(pi.cards()[0]!.status).toBe("running");
     expect(messages(pi.session).filter((one) => one.role === "user").map((one) => textOf(one.content))).toEqual(["go"]);
-  } finally {
-    await pi.close();
-  }
-}, 20_000);
-
-it("the card's own status decides no press: × on a live job's card is refused, ■ on a card whose job is not live sends nothing", async () => {
-  const pi = await rig();
-  try {
-    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 30" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
-    await pi.session.prompt("go");
-    const running = await pi.card("running");
-    pi.press({ ...running, status: "exited", exit: 0 }, "remove");
-    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the remove refused");
-    expect(pi.cards()).toEqual([running]);
-    const stranger: Card = { ...running, file: `command-${process.pid}-bg1-1.md`, start: new Date(1).toISOString() };
-    pi.press(stranger, "stop");
-    await until(() => (readFileSync(join(pi.tab, stranger.file), "utf8").includes("press:") ? undefined : true), "the stop refused");
-    await new Promise((done) => setTimeout(done, 300));
-    expect(upstream()).toBe(1);
-    expect(pi.notices).not.toContain("Stopping bg1");
   } finally {
     await pi.close();
   }
@@ -309,23 +345,6 @@ it("a command pi-background fails to start ends its row failed, with no key held
     expect((pi.custom("background-job")[0]!.details as { headline: string }).headline).toMatch(/^bg1 failed · /);
     expect(failed.end).toBeDefined();
     expect(pi.widgets.get(WORK_KEY)).toBeUndefined();
-  } finally {
-    await pi.close();
-  }
-}, 20_000);
-
-it("a press is its card's file name: ■ on the live row stops it whatever its job field says, and × on it is refused", async () => {
-  const pi = await rig();
-  try {
-    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 30" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
-    await pi.session.prompt("go");
-    const running = await pi.card("running");
-    pi.press({ ...running, job: "bg9", status: "exited", exit: 0 }, "remove");
-    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the remove refused");
-    expect(pi.cards()).toEqual([running]);
-    pi.press({ ...running, job: "bg9" }, "stop");
-    const stopped = await pi.card("killed");
-    expect(stopped).toMatchObject({ file: running.file, job: "bg1" });
   } finally {
     await pi.close();
   }

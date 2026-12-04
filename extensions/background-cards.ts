@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -14,6 +14,10 @@ export const WORK_KEY = "comchatx.work/background";
 export const RUNNING = Symbol.for("pi-background.running");
 /** A command's limit when cx wrote none, and every `bg_run` job's: a job in the background keeps the computer on. */
 export const LIMIT_SECONDS = 30 * 60;
+/** This package's own command, which the board's page calls to remove an ended row: `/cx-background remove <pid>-<bgN>-<start ms>`. */
+export const COMMAND = "cx-background";
+/** A row's key, as its card's file name carries it: the job's id with its process and its start, since ids start again after a reload. */
+const KEY = /^remove\s+(\d+)-(bg\d+)-(\d+)$/;
 const PREFIX = "command-";
 /** Node's longest timer; a longer limit is held to it rather than firing at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
@@ -73,8 +77,8 @@ export function cardText(card: Card): string {
 const STATUSES = new Set<Status>(["running", "exited", "killed", "failed", "cut"]);
 const CAUSES = new Set<Cause>(["quit", "reload", "new", "resume", "fork"]);
 
-/** A card file's facts, with the page's press if it left one; none where the file is not this package's card. */
-export function readCard(file: string, raw: string): (Card & { readonly press?: string }) | undefined {
+/** A card file's facts; none where the file is not this package's card. */
+export function readCard(file: string, raw: string): Card | undefined {
   const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1];
   if (head === undefined) return undefined;
   const facts = new Map<string, unknown>();
@@ -86,14 +90,13 @@ export function readCard(file: string, raw: string): (Card & { readonly press?: 
   const [log, pid, job, command, start, status] = ["log", "pid", "job", "command", "start", "status"].map((key) => facts.get(key));
   if (facts.get("kind") !== "command" || typeof log !== "string" || typeof pid !== "number" || typeof job !== "string" || typeof command !== "string"
     || typeof start !== "string" || typeof status !== "string" || !STATUSES.has(status as Status)) return undefined;
-  const [exit, end, cause, told, press] = ["exit", "end", "cause", "told", "press"].map((key) => facts.get(key));
+  const [exit, end, cause, told] = ["exit", "end", "cause", "told"].map((key) => facts.get(key));
   return {
     file, log, pid, job, command, start, status: status as Status,
     ...(typeof exit === "number" ? { exit } : {}),
     ...(typeof end === "string" ? { end } : {}),
     ...(typeof cause === "string" && CAUSES.has(cause as Cause) ? { cause: cause as Cause } : {}),
     ...(typeof told === "boolean" ? { told } : {}),
-    ...(typeof press === "string" ? { press } : {}),
   };
 }
 
@@ -152,7 +155,7 @@ const write = (dir: string, file: string, body: string): void => {
 };
 
 /** This package's cards in the tab, as their files stand. */
-export function cardsIn(tab: string): readonly (Card & { readonly press?: string })[] {
+export function cardsIn(tab: string): readonly Card[] {
   let files: string[];
   try { files = readdirSync(tab); } catch { return []; }
   return files.filter((file) => file.startsWith(PREFIX) && file.endsWith(".md")).flatMap((file) => {
@@ -179,7 +182,6 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   const warned = new Set<string>();
   let tab: string | undefined;
   let ctx: ExtensionContext | undefined;
-  let watcher: FSWatcher | undefined;
   let ticker: NodeJS.Timeout | undefined;
   let seen = 0;
   let run = 0;
@@ -300,25 +302,27 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   pi.on("agent_end", settle);
 
   /**
-   * The page's presses, taken before any card is written. A press is its card's file name: ■ only where that name is a job running in
-   * this process, × only where it is not; nothing else on the card decides. Each press is then cleared.
+   * The page's ×: removes an ended row by its key. A job still running in this process is refused with an error notice, which the platform
+   * answers the page as not done; a row already gone is done.
    */
-  const pressed = (): void => {
-    if (tab === undefined) return;
-    for (const card of cardsIn(tab)) {
-      if (card.press === undefined) continue;
-      const { press, ...rest } = card;
-      const own = [...live.values()].find((one) => one.card.file === card.file);
-      const alive = own !== undefined && own.card.status === "running";
-      if (press === "stop" && alive) kill(own.card.job);
-      if (press === "remove" && !alive) {
-        try { rmSync(join(tab, card.file), { force: true }); } catch (error) { warn(`remove ${card.file}`, `could not remove ${card.file}: ${String(error)}`); }
-        if (own !== undefined) live.delete(own.card.job);
-        continue;
+  pi.registerCommand(COMMAND, {
+    description: "Remove an ended background command's row from the board: remove <pid>-<bgN>-<start ms>",
+    handler: async (args, context) => {
+      const key = KEY.exec(args.trim());
+      if (key === null) { context.ui.notify(`Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>`, "error"); return; }
+      if (tab === undefined) { context.ui.notify("No board to remove a row from", "error"); return; }
+      const file = fileOf(Number(key[1]), key[2]!, Number(key[3]));
+      const own = [...live.values()].find((one) => one.card.file === file);
+      if (own !== undefined && own.card.status === "running") { context.ui.notify(`${own.card.job} is still running`, "error"); return; }
+      try {
+        rmSync(join(tab, file), { force: true });
+      } catch (error) {
+        context.ui.notify(`Could not remove the row: ${error instanceof Error ? error.message : String(error)}`, "error");
+        return;
       }
-      save(own?.card ?? rest);
-    }
-  };
+      if (own !== undefined) live.delete(own.card.job);
+    },
+  });
 
   /**
    * Tells cx of cut jobs. The cards are marked told only once pi has the notice in the conversation's file: at once where the file
@@ -346,18 +350,14 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     // A new runtime holds no job: a card still running was cut by a stop that ended its runtime.
     const lost: Card[] = [];
     for (const card of cardsIn(tab)) {
-      const { press: _press, ...rest } = card;
-      if (rest.status === "running") lost.push({ ...rest, status: "cut", told: false });
-      else if (rest.status === "cut" && rest.told === false) lost.push(rest);
+      if (card.status === "running") lost.push({ ...card, status: "cut", told: false });
+      else if (card.status === "cut" && card.told === false) lost.push(card);
     }
     for (const card of lost) save(card);
     if (lost.length > 0) tellLost(context, lost);
-    try { watcher = watch(tab, pressed); } catch { watcher = undefined; }
   });
 
   pi.on("session_shutdown", (event) => {
-    watcher?.close();
-    watcher = undefined;
     clearInterval(ticker);
     ticker = undefined;
     for (const one of live.values()) clearTimeout(one.timer);
