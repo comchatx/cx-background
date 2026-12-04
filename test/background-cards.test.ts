@@ -1,7 +1,7 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cardText, endOf, fileOf, LIMIT_SECONDS, limitOf, limitText, lostText, movedOf, personDir, readCard, type Card } from "../extensions/background-cards.js";
+import { cardText, endOf, fileOf, LIMIT_SECONDS, limitOf, limitText, logKept, lostText, movedOf, personDir, readCard, type Card } from "../extensions/background-cards.js";
 import { scratch } from "./pi.js";
 
 // pi-background 0.4.10's three end forms and its move's wording: the English this package reads, pinned here and in the pi tests.
@@ -44,9 +44,9 @@ it("a limit is the timeout cx wrote, else thirty minutes", () => {
 
 it("says each cause in what cx is told of a lost job, and the limit in minutes when it is whole", () => {
   const base = { file: "f", log: "/tmp/pi-bg/1-bg1.log", pid: 1, job: "bg1", command: "npm test\n--more", start: "2026-12-04T10:42:09.000Z", status: "cut" } as const;
-  expect(lostText([{ ...base, cause: "new" }, { ...base, job: "bg2", cause: "quit" }])).toBe([
-    "Background job lost: bg1 (npm test), started 2026-12-04 10:42 UTC, was stopped when a new conversation was opened; it did not finish. Its log, possibly incomplete: /tmp/pi-bg/1-bg1.log",
-    "Background job lost: bg2 (npm test), started 2026-12-04 10:42 UTC, was stopped when cx's computer was switched off; it did not finish. Its log, possibly incomplete: /tmp/pi-bg/1-bg1.log",
+  expect(lostText([{ ...base, cause: "new" }, { ...base, job: "bg2", cause: "quit" }], (card) => card.job === "bg1")).toBe([
+    "Background job lost: bg1 (npm test), started 2026-12-04 10:42 UTC, was stopped when a new conversation was opened; it did not finish. Its output so far is in its log, until another background job reuses that path: /tmp/pi-bg/1-bg1.log",
+    "Background job lost: bg2 (npm test), started 2026-12-04 10:42 UTC, was stopped when cx's computer was switched off; it did not finish. Its output is gone.",
   ].join("\n"));
   expect(lostText([{ ...base, cause: "resume" }])).toContain("was stopped when another conversation was opened;");
   expect(lostText([{ ...base, cause: "fork" }])).toContain("was stopped when the conversation was forked;");
@@ -61,4 +61,20 @@ it("finds the person's board as cx-schedule does: the one the computer names, el
   expect(personDir(cwd, undefined)).toBe(join(cwd, "board", "seller"));
   mkdirSync(join(cwd, "board", "other"));
   expect(personDir(cwd, undefined)).toBeUndefined();
+});
+
+it("a cut job's log is its own while it is there and not written since the cut; a log under another pid is not this process's to reuse", () => {
+  const log = join(scratch(), "812-bg1.log");
+  const cut = "2026-12-04T10:00:00.000Z";
+  const card: Card = { file: "f", log, pid: 812, job: "bg1", command: "x", start: "2026-12-04T09:00:00.000Z", status: "cut", end: cut, cause: "reload", told: false };
+  expect(logKept(card, 812)).toBe(false);
+  writeFileSync(log, "partial\n[bg] killed\n");
+  utimesSync(log, new Date(cut), new Date(Date.parse(cut) + 2000));
+  expect(logKept(card, 812)).toBe(true);
+  // A later job of the same process opened the same path.
+  utimesSync(log, new Date(cut), new Date(Date.parse(cut) + 60_000));
+  expect(logKept(card, 812)).toBe(false);
+  const { end: _end, ...stopped } = card;
+  expect(logKept(stopped, 812)).toBe(false);
+  expect(logKept(stopped, 999)).toBe(true);
 });

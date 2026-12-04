@@ -7,7 +7,7 @@ description: "Commands that run on in the background in the seller's box - a lon
 
 - A job in the background stops at its time limit, counted from the moment the command started, not from its move: the `timeout` written on the `bash` call, else 30 minutes.
 - A `bg_run` job stops at 30 minutes, one started with `wake_on` too.
-- A `bash` call whose `timeout` is under 120 s moves to the background at that timeout and is stopped at once, as plain bash stops it.
+- A `bash` call whose `timeout` is under 120 s moves to the background at that timeout and is stopped at once. The call returns no timeout error: it returns as moved, with the job's id, and a report of the stop and a limit message follow.
 - The road to a longer job is `bash` with its own `timeout`, such as `7200` for two hours: it moves after 120 s and runs until that time.
 - A job stopped at its limit is reported in a message that wakes cx, naming the job, the limit and its log. pi-background itself reports a stopped job without waking cx.
 - A running job keeps the box awake, and awake time is billed.
@@ -21,7 +21,7 @@ description: "Commands that run on in the background in the seller's box - a lon
 ## What ends a running job
 
 - Reloading pi, opening a new conversation, opening another one, forking, or the box switching off stops every running job. pi-background reports none of these stops.
-- cx is told at the next start, with the seller's next message: `Background job lost: bg2 (…), started …, was stopped when …; it did not finish.` Each such row shows as stopped, with its start time only.
+- At the next start, a message is put into the conversation without starting a turn, so cx reads it with the seller's next message: `Background job lost: bg2 (…), started …, was stopped when …; it did not finish.` It names the job's log while that file is still the job's, and otherwise says the output is gone. Each such row shows as stopped, with its start time only.
 - Job ids start again from `bg1` after a reload, so an id in an old message may name another job now.
 
 ## Logs

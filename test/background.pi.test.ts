@@ -1,16 +1,18 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import { backgroundCards, cardText, readCard, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
+import { backgroundCards, cardText, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
 import { box, messages, textOf, until } from "./box.js";
 
 // pi itself, in-process, on a scripted model, with pi-background 0.4.10 and this package's extension, bound as the box binds it (RPC).
 afterEach(() => { vi.unstubAllEnvs(); });
 
-async function rig(limit?: number) {
-  const pi = await box([(api: ExtensionAPI) => (limit === undefined ? backgroundCards(api) : backgroundCards(api, limit))]);
+/** `bare` hides pi-background's `/bg` from the extension, as an install without it would. */
+async function rig(limit?: number, options: Parameters<typeof box>[1] & { readonly bare?: boolean } = {}) {
+  const seen = (api: ExtensionAPI): ExtensionAPI => (options.bare ? new Proxy(api, { get: (target, key) => (key === "getCommands" ? () => [] : Reflect.get(target, key)) }) : api);
+  const pi = await box([(api: ExtensionAPI) => (limit === undefined ? backgroundCards(seen(api)) : backgroundCards(seen(api), limit))], options);
   const tab = join(pi.person, TAB);
   const cards = (): Card[] => {
     try {
@@ -152,38 +154,67 @@ it("a turn the seller stops stops the commands that moved in it", async () => {
   }
 }, 30_000);
 
-it("a reload cuts a running job: the row is cut, the key is cleared, and cx is told once, with the seller's next message", async () => {
-  const pi = await rig();
+const movable = (): Map<string, () => void> => (globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.movable")] as Map<string, () => void>;
+const upstream = (): number => ((globalThis as Record<symbol, unknown>)[RUNNING] as () => number)();
+const lostLine = (card: Card, cause: string, log: string): string =>
+  `Background job lost: ${card.job} (${card.command}), started ${card.start.slice(0, 10)} ${card.start.slice(11, 16)} UTC, was stopped when ${cause}; it did not finish. ${log}`;
+
+it("a reload cuts a running job: the row is cut, the key cleared, and cx is told once, in the conversation's file before any prompt and with no turn", async () => {
+  const pi = await rig(undefined, { session: "new" });
   try {
-    const movable = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.movable")] as Map<string, () => void>;
     pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "python3 pull.py --days 90" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
     writeFileSync(join(pi.cwd, "pull.py"), "import time\ntime.sleep(30)\n");
     const turn = pi.session.prompt("pull ninety days");
-    (await until(() => [...movable.values()][0], "the command movable"))();
+    (await until(() => [...movable().values()][0], "the command movable"))();
     await turn;
     const running = await pi.card("running");
     expect(pi.widgets.get(WORK_KEY)).toEqual(["1"]);
+    const calls = pi.faux.state.callCount;
     await pi.session.reload();
     const cut = await pi.card("cut");
     expect(cut).toMatchObject({ file: running.file, cause: "reload", told: true });
     expect(pi.widgets.get(WORK_KEY)).toBeUndefined();
-    // Told with the next message, not by a turn of its own.
-    expect(pi.custom("cx-background.lost")).toEqual([]);
-    await pi.session.prompt("what happened?");
-    const lost = pi.custom("cx-background.lost");
-    expect(lost).toHaveLength(1);
-    expect(textOf(lost[0]!.content)).toBe(
-      `Background job lost: bg1 (python3 pull.py --days 90), started ${cut.start.slice(0, 10)} ${cut.start.slice(11, 16)} UTC, was stopped when the conversation was reloaded; it did not finish. Its log, possibly incomplete: ${cut.log}`,
-    );
+    const words = lostLine(cut, "the conversation was reloaded", `Its output so far is in its log, until another background job reuses that path: ${cut.log}`);
+    expect(pi.custom("cx-background.lost").map((one) => textOf(one.content))).toEqual([words]);
+    // In the file already, and no turn started for it.
+    const file = pi.session.sessionManager.getSessionFile()!;
+    expect(readFileSync(file, "utf8")).toContain(JSON.stringify(words));
+    expect(pi.faux.state.callCount).toBe(calls);
     await pi.session.reload();
-    await pi.session.prompt("and now?");
     expect(pi.custom("cx-background.lost")).toHaveLength(1);
   } finally {
     await pi.close();
   }
 }, 40_000);
 
-it("a row left running by a computer that stopped without a shutdown is cut at the next start, and cx is told", async () => {
+it("a told notice outlasts the conversation closing before the seller's next message, and the reopened conversation is not told again", async () => {
+  const first = await rig(undefined, { session: "new" });
+  let file = "";
+  try {
+    first.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 30" })], { stopReason: "toolUse" }), ...first.answers(2)]);
+    await first.session.prompt("go");
+    await first.card("running");
+    await first.session.reload();
+    await first.card("cut");
+    file = first.session.sessionManager.getSessionFile()!;
+  } finally {
+    await first.close();
+  }
+  const again = await rig(undefined, { home: first.home, session: file });
+  try {
+    let sent = "";
+    again.faux.setResponses([(context) => { sent = JSON.stringify(context.messages); return fauxAssistantMessage([fauxText("It was stopped.")]); }]);
+    expect(again.custom("cx-background.lost")).toHaveLength(1);
+    await again.session.prompt("what happened?");
+    // The model's first call of the reopened conversation saw the notice.
+    expect(sent).toContain("Background job lost: bg1 (sleep 30)");
+    expect(again.custom("cx-background.lost")).toHaveLength(1);
+  } finally {
+    await again.close();
+  }
+}, 40_000);
+
+it("in a conversation pi has not yet written, a lost job stays owed until the seller's first message, and a replacement before it tells again", async () => {
   const pi = await rig();
   try {
     pi.faux.setResponses(pi.answers(2));
@@ -191,12 +222,87 @@ it("a row left running by a computer that stopped without a shutdown is cut at t
     const left: Card = { file: `command-4242-bg2-${Date.parse(start)}.md`, log: "/tmp/pi-bg/4242-bg2.log", pid: 4242, job: "bg2", command: "npm run build", start, status: "running" };
     writeFileSync(join(pi.tab, left.file), cardText(left));
     await pi.session.reload();
+    expect(pi.cards()).toEqual([{ ...left, status: "cut", told: false }]);
+    // Replaced before any message: told again in the new runtime, still owed.
+    await pi.session.reload();
+    expect(pi.cards()).toEqual([{ ...left, status: "cut", told: false }]);
     await pi.session.prompt("hi");
-    expect(textOf(pi.custom("cx-background.lost")[0]!.content)).toBe(
-      "Background job lost: bg2 (npm run build), started 2026-12-04 10:42 UTC, was stopped when cx's computer stopped; it did not finish. Its log, possibly incomplete: /tmp/pi-bg/4242-bg2.log",
-    );
     expect(pi.cards()).toEqual([{ ...left, status: "cut", told: true }]);
+    // No log at that path: the output is gone.
+    expect(textOf(pi.custom("cx-background.lost").at(-1)!.content)).toBe(lostLine(left, "cx's computer stopped", "Its output is gone."));
   } finally {
     await pi.close();
   }
 }, 30_000);
+
+it("a job keeps its work-in-hand key and its limit when its row cannot be written", async () => {
+  const pi = await rig(1);
+  const aside = join(pi.person, "aside");
+  try {
+    renameSync(pi.tab, aside);
+    try {
+      pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 8" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
+      await pi.session.prompt("go");
+      expect(upstream()).toBe(1);
+      expect(pi.widgets.get(WORK_KEY)).toEqual(["1"]);
+      await until(() => (upstream() === 0 ? true : undefined), "the job stopped at its limit", 120);
+      await until(() => (pi.custom("cx-background.limit").length === 1 ? true : undefined), "cx told of the limit");
+      await until(() => (pi.widgets.get(WORK_KEY) === undefined ? true : undefined), "the key cleared");
+    } finally {
+      renameSync(aside, pi.tab);
+    }
+  } finally {
+    await pi.close();
+  }
+}, 20_000);
+
+it("where /bg is not registered, nothing is sent to pi as text: ■ is cleared off the card, and the limit cannot stop the job", async () => {
+  const pi = await rig(1, { bare: true });
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 4" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
+    await pi.session.prompt("go");
+    const running = await pi.card("running");
+    pi.press(running, "stop");
+    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the press cleared");
+    await new Promise((done) => setTimeout(done, 1500));
+    expect(upstream()).toBe(1);
+    expect(pi.cards()[0]!.status).toBe("running");
+    expect(messages(pi.session).filter((one) => one.role === "user").map((one) => textOf(one.content))).toEqual(["go"]);
+  } finally {
+    await pi.close();
+  }
+}, 20_000);
+
+it("the card's own status decides no press: × on a live job's card is refused, ■ on a card whose job is not live sends nothing", async () => {
+  const pi = await rig();
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 30" })], { stopReason: "toolUse" }), ...pi.answers(3)]);
+    await pi.session.prompt("go");
+    const running = await pi.card("running");
+    pi.press({ ...running, status: "exited", exit: 0 }, "remove");
+    await until(() => (readFileSync(join(pi.tab, running.file), "utf8").includes("press:") ? undefined : true), "the remove refused");
+    expect(pi.cards()).toEqual([running]);
+    const stranger: Card = { ...running, file: `command-${process.pid}-bg1-1.md`, start: new Date(1).toISOString() };
+    pi.press(stranger, "stop");
+    await until(() => (readFileSync(join(pi.tab, stranger.file), "utf8").includes("press:") ? undefined : true), "the stop refused");
+    await new Promise((done) => setTimeout(done, 300));
+    expect(upstream()).toBe(1);
+    expect(pi.notices).not.toContain("Stopping bg1");
+  } finally {
+    await pi.close();
+  }
+}, 20_000);
+
+it("a command pi-background fails to start ends its row failed, with no key held", async () => {
+  const pi = await rig();
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "echo hello", cwd: join(pi.cwd, "not-a-directory") })], { stopReason: "toolUse" }), ...pi.answers(3)]);
+    await pi.session.prompt("go");
+    const failed = await pi.card("failed");
+    expect((pi.custom("background-job")[0]!.details as { headline: string }).headline).toMatch(/^bg1 failed · /);
+    expect(failed.end).toBeDefined();
+    expect(pi.widgets.get(WORK_KEY)).toBeUndefined();
+  } finally {
+    await pi.close();
+  }
+}, 20_000);

@@ -6,6 +6,7 @@
 - The page's stop key (■) goes through pi-background's own `/bg kill`, which pi runs as a command, recording no message. Its remove key (×) removes an ended row.
 - Each job stops at its time limit, counted from the command's start: the `timeout` written on the `bash` call, else 30 minutes; every `bg_run` job at 30 minutes. cx is told and woken when a job stops at its limit.
 - A turn the seller stops stops the jobs that moved or started in it.
-- A job a reload, a new conversation or the box's stop cut short is told to cx with the seller's next message, and its row shows it stopped.
+- A job a reload, a new conversation or the box's stop cut short is told to cx in a message put into the conversation with no turn, read with the seller's next message; its row shows it stopped. The message names the job's log only while that file is still the job's.
 - While a job runs, the extension sets the platform's work-in-hand key `comchatx.work/background` to pi-background's own count of running jobs, so the box stays on and the steward's own reloads wait.
+- A job's count and limit never wait on its card: a card that cannot be written changes only the drawing. A press acts only on a job live in this process, and nothing is sent where pi-background's `/bg` is not registered.
 - The skill `cx-background` says each job's limit, what the seller sees and can stop, and what ends a running job.

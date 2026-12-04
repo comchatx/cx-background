@@ -16,10 +16,14 @@ pi-background reports in English, and the extension reads three of its forms. Ea
 | A `bg_run` job started | the result's `details: { id, log }` | `tool_result` |
 | A job ended | a `background-job` custom message whose `details.headline` is `bgN exited C · …`, `bgN killed · …` or `bgN failed · …` | the conversation's entries |
 
-- A kill, and the first of several jobs started in one turn to succeed, are recorded without waking cx and fire no hook another package hears. So while any job runs, the extension reads the conversation's new entries once a second. No timer runs when no job does.
+- A kill, and the first of several jobs started in one turn to succeed, are recorded without waking cx and fire no hook another package hears. So while pi-background counts a job, and for five ticks after its count falls (its report follows the count by a moment), the extension reads the conversation's new entries once a second. No timer runs otherwise. A row whose end is missed in that window stays drawn running until the next start cuts it.
 - `bgN exited null` (a process ended by a signal) is read as failed. A watch's match (`bgN matched /…/`) and a held group (`bgN, bgM still running`) are not ends.
 - `builds` names no version, and a box installs npm's latest. If the maker changes one of these forms, an end is missed and its row stays running until the next start marks it stopped. Nothing more is built for that case.
-- The busy count is pi-background's own, `globalThis[Symbol.for("pi-background.running")]()`, added in 0.4.10 for other packages to wait on its jobs.
+- The busy count is pi-background's own, `globalThis[Symbol.for("pi-background.running")]()`, added in 0.4.10 for other packages to wait on its jobs. It is never derived from the cards. A pi-background older than 0.4.10 gives no count, and then no key is held.
+
+## One truth
+
+pi-background's state in this process is the truth of a job; a card is its drawing. At a job's start the limit's timer and the count are installed before its card is written; at its end, and at `session_shutdown`, the count and the cleanup come first. A card write that fails is logged once (`cx-background: could not write …`) and changes only the drawing; the card's next write mends it. No second job list is kept and no write is retried.
 
 ## The cards
 
@@ -30,20 +34,20 @@ pi-background reports in English, and the extension reads three of its forms. Ea
   - `exited` with its `exit`;
   - `killed`, for a stop by the seller, by a stopped turn or at the limit;
   - `failed`, for a command that did not start or ended by a signal;
-  - `cut`, for a job its runtime's end stopped. A cut card adds `cause`, the `session_shutdown` reason (none where the box stopped without one), and `told`.
+  - `cut`, for a job its runtime's end stopped. A cut card adds `cause`, the `session_shutdown` reason, `end`, the moment of the cut, and `told`; where the box stopped without a shutdown it has neither `cause` nor `end`. The page draws a cut row with its start only.
 - **The board.** It is found as cx-schedule finds it: the one `CX_PERSON_FACTS` names, else the one person under `board/`. cx-schedule removes only its own `schedule-` cards, so these stand beside them.
-- **Presses.** The page writes `press: "stop" | "remove"` into a card; the extension hears it by `fs.watch`.
-  - A stop on a running card of this process sends `/bg kill bgN` through `pi.sendUserMessage(text, { expandPromptTemplates: true })`; pi runs pi-background's command handler and records no message. pi-background records the kill without waking cx.
-  - A remove on an ended card deletes it.
-  - Any other press is written back without it.
+- **Presses.** The page writes `press: "stop" | "remove"` into a card; the extension hears it by `fs.watch`. Presses are taken first and cards written after, and every press is cleared off its card once taken. The card's own `status` decides neither press.
+  - ■ acts only where the card's file name is a job still running in this process. It sends `/bg kill bgN` through `pi.sendUserMessage(text, { expandPromptTemplates: true })`; pi runs pi-background's command handler and records no message, and pi-background records the kill without waking cx.
+  - × removes the card only where no such running job exists; on a running job's card it is refused, and the card is written again from the job's state.
+  - **Fail closed.** Before any `/bg kill` (a press, the limit or a stopped turn), `/bg` is checked to be a registered extension command (`pi.getCommands()`). Where it is not, nothing is sent, since pi would take the text as the seller's message. The press is cleared and the card stays running, which the page reads as the press not going through (cx-schedule's 「没有成功，请重试。」 / "That did not go through. Try again."); no new words.
 - Ended rows are not cleared by themselves. Each command over 120 s adds a row, likely a few a day; the seller removes them with ×.
 - **Helpers.** Nothing is done in a helper's process (`PI_SUBAGENT_CHILD=1`), so a helper's jobs have no row.
 
 ## Limits
 
 - The limit is the `timeout` on the `bash` call as the `tool_call` handlers left it (the box's own sets 1800 where cx wrote none), else 30 minutes. Every `bg_run` job's limit is 30 minutes, one with `wake_on` too, since a job in the background keeps the box on.
-- It is counted from the command's `tool_call`, not from its move, and ends with `/bg kill`. The card ends `killed`, and a `cx-background.limit` message wakes cx (`triggerTurn`, `followUp`).
-- pi-background moves a command at `min(timeout, 120)` seconds, so a command whose `timeout` is under 120 s moves at that timeout and is stopped at once, as pi's own bash stops it.
+- It is counted from the command's `tool_call`, not from its move, and ends with `/bg kill`. A limit past Node's longest timer (about 24.8 days) is held to that timer rather than firing at once. The card ends `killed`, and a `cx-background.limit` message wakes cx (`triggerTurn`, `followUp`).
+- pi-background moves a command at `min(timeout, 120)` seconds, so a command whose `timeout` is under 120 s moves at that timeout and is stopped at once. Unlike pi's own bash, the call does not return a timeout error: it returns an ordinary moved result with the job's id, and a killed report and a limit message follow.
 
 ## A stopped turn
 
@@ -51,13 +55,15 @@ On `agent_end` whose last assistant message stopped `aborted`, each job that mov
 
 ## What a runtime's end loses
 
-- pi-background aborts every running job at `session_shutdown` and reports none. The extension marks those cards `cut`, with the reason, `told: false`.
-- At the next `session_start`, every card still `running` is cut (the runtime holds no job), and every cut card not yet told is told to cx at once in one `cx-background.lost` message, delivered `nextTurn`: cx reads it with the seller's next message, and no turn starts by itself.
+- pi-background aborts every running job at `session_shutdown` and reports none. The extension marks those cards `cut`, with the reason and the moment, `told: false`.
+- At the next `session_start`, every card still `running` is cut (the runtime holds no job), and every cut card not yet told is told to cx in one `cx-background.lost` message, by `pi.sendMessage` with no turn: pi, idle at a start, appends it to the conversation at once, and cx reads it with the seller's next message.
+- **Told only once pi has it.** pi writes a conversation's file only once it holds a user or an assistant message (`SessionManager._persist`, pi 1.7.0). In such a conversation the notice is in the file when the call returns, and the cards are marked told then. In one pi has not written yet, a new conversation, the cards stay owed until the seller's first message makes pi write the file with the notice in it. A replacement before that tells again in the next runtime, and the unwritten one is never on disk, so cx reads it once.
+- **The log.** A moved command's id starts again after a reload, so a later moved job of the same process writes the same log path. The notice names the log only while the file is there and has not been written since the cut (its modification time is within five seconds of the cut's `end`; pi-background writes its own `[bg] killed` line just after). Otherwise it says the output is gone. A log under another pid is not this process's to write. No log is copied.
 
 ## The work-in-hand key
 
-- `ctx.ui.setWidget("comchatx.work/background", ["<n>"])` while pi-background's count is above zero, and cleared (`undefined`) when it falls to zero, at every `session_start` and at `session_shutdown`.
-- The platform's steward sums the `comchatx.work/*` keys with helpers wherever it decides busy, and clears a person's keys when that person's session is replaced. If the clear sent during `session_shutdown` does not reach the steward, the next `session_start` clears it in the same pi.
+- `ctx.ui.setWidget("comchatx.work/background", ["<n>"])` while pi-background's count is above zero, and cleared (`undefined`) when it falls to zero. It is read again at every `session_start`, and cleared at `session_shutdown`.
+- The platform's steward sums the `comchatx.work/*` keys with helpers wherever it decides busy, and clears a person's keys when that person's session is replaced. If the clear sent during `session_shutdown` does not reach the steward, the next `session_start` clears it in the same pi. A pi that dies without a shutdown sends no clear, so the platform discards that runtime's key.
 
 ## Tests
 

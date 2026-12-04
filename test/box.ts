@@ -15,13 +15,15 @@ export async function until<T>(read: () => T | undefined, what: string, tries = 
 }
 
 /** pi itself, in-process, on a scripted model, with pi-background as the box installs it and the given extensions after it: no vendor is called. */
-export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[] = []) {
-  const home = scratch();
+/** `home` reopens an earlier box's tree; `session` keeps the conversation in a file there (`"new"`) or opens that file again. */
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[] = [], options: { readonly home?: string; readonly session?: "new" | string } = {}) {
+  const home = options.home ?? scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
   const person = join(cwd, "board", "seller");
   mkdirSync(agentDir, { recursive: true });
   mkdirSync(person, { recursive: true });
+  const sessions = join(home, "sessions");
   vi.stubEnv("HOME", home);
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_AGENT_HOME", agentDir);
@@ -35,7 +37,7 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[] = 
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   modelRuntime.registerNativeProvider(faux.provider);
   await modelRuntime.setRuntimeApiKey(faux.getModel().provider, "stand-in");
-  const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: SessionManager.inMemory(cwd),
+  const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: options.session === undefined ? SessionManager.inMemory(cwd) : options.session === "new" ? SessionManager.create(cwd, sessions) : SessionManager.open(options.session, sessions),
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }) } as never);
   const notices: string[] = [];
   const widgets = new Map<string, readonly string[] | undefined>();
@@ -50,7 +52,7 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[] = 
   // As the box binds it: RPC, where pi-background does not hold the turn for its jobs.
   await session.bindExtensions({ uiContext: ui, mode: "rpc" } as never);
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
-  return { session, faux, cwd, person, notices, widgets, close };
+  return { session, faux, home, cwd, person, notices, widgets, close };
 }
 
 type Message = { readonly role: string; readonly customType?: string; readonly content?: unknown; readonly details?: unknown; readonly toolName?: string; readonly isError?: boolean };
