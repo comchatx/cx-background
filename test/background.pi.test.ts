@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import { backgroundCards, cardText, COMMAND, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
+import { backgroundCards, cardsIn, cardText, COMMAND, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
 import { box, messages, textOf, until } from "./box.js";
 
 // pi itself, in-process, on a scripted model, with pi-background 0.4.10 and this package's extension, bound as the box binds it (RPC).
@@ -421,3 +421,56 @@ it("a limit's report held back by a streaming turn, with a reload before it is d
     await pi.close();
   }
 }, 30_000);
+
+it("a stop pi has recorded whose card the runtime's end could not write is drawn as it ended at the next start, and is not told as lost", async () => {
+  let tab = "";
+  const aside = () => `${tab}-aside`;
+  // The board is away only while this package's shutdown writes, and back before the next start reads it.
+  const pi = await box([
+    (api: ExtensionAPI) => api.on("session_shutdown", (event) => { if (event.reason === "reload") renameSync(tab, aside()); }),
+    backgroundCards,
+    (api: ExtensionAPI) => api.on("session_shutdown", (event) => { if (event.reason === "reload") renameSync(aside(), tab); }),
+  ], { session: "new" });
+  tab = join(pi.person, TAB);
+  const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 15" })], { stopReason: "toolUse" }), ...Array.from({ length: 4 }, () => fauxAssistantMessage([fauxText("Noted.")]))]);
+    await pi.session.prompt("start");
+    const [running] = cardsIn(tab);
+    expect(running?.status).toBe("running");
+    await pi.session.prompt("/bg kill bg1");
+    await until(() => (messages(pi.session).some((one) => one.customType === "background-job" && (one.details as { headline: string }).headline.startsWith("bg1 killed")) ? true : undefined), "the recorded kill", 40);
+    expect(upstream()).toBe(0);
+    await pi.session.reload();
+    expect(existsSync(aside())).toBe(false);
+    expect(cardsIn(tab)).toEqual([{ ...running, status: "killed", end: expect.any(String) }]);
+    expect(messages(pi.session).filter((one) => one.customType === "cx-background.lost")).toEqual([]);
+  } finally {
+    warn.mockRestore();
+    if (existsSync(aside()) && !existsSync(tab)) renameSync(aside(), tab);
+    await pi.close();
+  }
+}, 20_000);
+
+it("a stop whose ended card could not be written while the runtime ran is drawn as it ended at the next start, and is not told as lost", async () => {
+  const pi = await rig(undefined, { session: "new" });
+  const aside = `${pi.tab}-aside`;
+  const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 15" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
+    await pi.session.prompt("start");
+    const running = await pi.card("running");
+    renameSync(pi.tab, aside);
+    await pi.session.prompt("/bg kill bg1");
+    await until(() => (warn.mock.calls.some(([words]) => String(words).startsWith("cx-background: could not write command-")) ? true : undefined), "the ended card not written", 120);
+    renameSync(aside, pi.tab);
+    expect(pi.cards()).toEqual([running]);
+    await pi.session.reload();
+    expect(pi.cards()).toEqual([{ ...running, status: "killed", end: expect.any(String) }]);
+    expect(pi.custom("cx-background.lost")).toEqual([]);
+  } finally {
+    warn.mockRestore();
+    if (existsSync(aside) && !existsSync(pi.tab)) renameSync(aside, pi.tab);
+    await pi.close();
+  }
+}, 20_000);

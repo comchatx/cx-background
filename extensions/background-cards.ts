@@ -136,6 +136,24 @@ const shown = (command: string): string => {
 };
 
 /** What cx is told of jobs a reload, a new conversation or the computer stopping cut short, in pi-background's own register. */
+type Entries = ReturnType<ExtensionContext["sessionManager"]["getEntries"]>;
+const headlineOf = (entry: Entries[number]): string =>
+  entry.type === "custom_message" && entry.customType === "background-job" ? String((entry.details as { headline?: unknown } | undefined)?.headline ?? "") : "";
+
+/**
+ * A card no job runs, drawn as it ended: the first end pi-background recorded in this conversation for the card's job at or after its
+ * start, else cut, with the cause given. A runtime's end and the next start both draw so, the start for a card the end could not write.
+ */
+export function closed(card: Card, entries: Entries, cause?: Cause): Card {
+  const start = Date.parse(card.start);
+  for (const entry of entries) {
+    const end = endOf(headlineOf(entry));
+    if (end === undefined || end.job !== card.job || Date.parse(entry.timestamp) < start) continue;
+    return { ...card, status: end.status, ...(end.exit === undefined ? {} : { exit: end.exit }), end: entry.timestamp };
+  }
+  return { ...card, status: "cut", ...(cause === undefined ? {} : { cause }), told: false };
+}
+
 export function lostText(cards: readonly Card[]): string {
   return cards.map((card) =>
     `Background job lost: ${card.job} (${shown(card.command)}), started ${minute(card.start)}, was stopped when ${card.cause === undefined ? "cx's computer stopped" : CAUSE_WORDS[card.cause]}; it did not finish.`,
@@ -225,32 +243,16 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     return true;
   };
 
-  /** Draws a job's end from pi-background's record; `closing` at a runtime's end, which only sets the drawing, for its writer to save. */
-  const ended = (job: string, status: "exited" | "killed" | "failed", exit: number | undefined, closing: boolean): Card | undefined => {
+  const ended = (job: string, status: "exited" | "killed" | "failed", exit?: number): void => {
     const one = live.get(job);
-    if (one === undefined || one.card.status !== "running") return undefined;
+    if (one === undefined || one.card.status !== "running") return;
     clearTimeout(one.timer);
     one.card = { ...one.card, status, ...(exit === undefined ? {} : { exit }), end: new Date().toISOString() };
-    if (closing) return one.card;
     tell(count());
     if (status === "killed" && one.limited) {
       pi.sendMessage({ customType: "cx-background.limit", display: true, content: limitText(one.card, one.limit) }, { triggerTurn: true, deliverAs: "followUp" });
     }
     save(one.card);
-    return one.card;
-  };
-  /** The ends pi-background has recorded in the conversation since the last read, drawn on their jobs. */
-  const reconcile = (context: ExtensionContext, closing: boolean): Card[] => {
-    const drawn: Card[] = [];
-    const entries = context.sessionManager.getEntries();
-    for (const entry of entries.slice(seen)) {
-      if (entry.type !== "custom_message" || entry.customType !== "background-job") continue;
-      const end = endOf(String((entry.details as { headline?: unknown } | undefined)?.headline ?? ""));
-      const card = end === undefined ? undefined : ended(end.job, end.status, end.exit, closing);
-      if (card !== undefined) drawn.push(card);
-    }
-    seen = entries.length;
-    return drawn;
   };
   /**
    * pi-background's ends, read from the conversation's entries: a kill and a group's first success fire no hook another package hears.
@@ -259,7 +261,12 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
   const look = (): void => {
     if (ctx === undefined) return;
     tell(count());
-    reconcile(ctx, false);
+    const entries = ctx.sessionManager.getEntries();
+    for (const entry of entries.slice(seen)) {
+      const end = endOf(headlineOf(entry));
+      if (end !== undefined) ended(end.job, end.status, end.exit);
+    }
+    seen = entries.length;
     if (running().length === 0) { clearInterval(ticker); ticker = undefined; }
   };
   const follow = (): void => { ticker ??= setInterval(look, 1000); };
@@ -357,13 +364,14 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     tab = join(person, TAB);
     try { mkdirSync(tab, { recursive: true }); } catch (error) { warn("tab", `could not make ${tab}: ${String(error)}`); }
     seen = context.sessionManager.getEntries().length;
-    // A new runtime holds no job: a card still running was cut by a stop that ended its runtime.
+    // A new runtime holds no job: a card still running is one the last runtime's end could not write.
+    const entries = context.sessionManager.getEntries();
     const lost: Card[] = [];
     for (const card of cardsIn(tab)) {
-      if (card.status === "running") lost.push({ ...card, status: "cut", told: false });
-      else if (card.status === "cut" && card.told === false) lost.push(card);
+      const now = card.status === "running" ? closed(card, entries) : card;
+      if (now !== card) save(now);
+      if (now.status === "cut" && now.told === false) lost.push(now);
     }
-    for (const card of lost) save(card);
     if (lost.length > 0) tellLost(context, lost);
   });
 
@@ -374,13 +382,13 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     if (ctx?.hasUI) ctx.ui.setWidget(WORK_KEY, undefined);
     // An end pi already recorded is drawn as it ended, never as cut. A limit's stop drawn here goes without the limit message: no turn
     // can start in a runtime that is ending, and pi-background's own record of the kill is in the conversation.
-    const drawn = ctx === undefined ? [] : reconcile(ctx, true);
+    const entries = ctx?.sessionManager.getEntries() ?? [];
     ctx = undefined;
-    const cut = running().map((one) => ({ ...one.card, status: "cut" as const, cause: event.reason, told: false }));
+    const closing = running().map((one) => closed(one.card, entries, event.reason));
     live.clear();
     calls.clear();
     owed = [];
-    for (const card of [...drawn, ...cut]) save(card);
+    for (const card of closing) save(card);
   });
 }
 

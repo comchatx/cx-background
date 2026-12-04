@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cardText, endOf, fileOf, LIMIT_SECONDS, limitOf, limitText, lostText, movedOf, personDir, readCard, type Card } from "../extensions/background-cards.js";
+import { cardText, closed, endOf, fileOf, LIMIT_SECONDS, limitOf, limitText, lostText, movedOf, personDir, readCard, type Card } from "../extensions/background-cards.js";
 import { scratch } from "./pi.js";
 
 // pi-background 0.4.10's three end forms and its move's wording: the English this package reads, pinned here and in the pi tests.
@@ -62,4 +62,14 @@ it("finds the person's board as cx-schedule does: the one the computer names, el
   expect(personDir(cwd, undefined)).toBe(join(cwd, "board", "seller"));
   mkdirSync(join(cwd, "board", "other"));
   expect(personDir(cwd, undefined)).toBeUndefined();
+});
+
+it("a card no job runs is drawn by the first end recorded for its job at or after its start, else cut", () => {
+  const card: Card = { file: fileOf(812, "bg1", Date.parse("2026-12-04T10:00:00.000Z")), log: "/tmp/pi-bg/812-bg1.log", pid: 812, job: "bg1", command: "sleep 15", start: "2026-12-04T10:00:00.000Z", status: "running" };
+  const end = (headline: string, timestamp: string) => ({ type: "custom_message", customType: "background-job", details: { headline }, timestamp }) as never;
+  // An earlier job's end under the same id, and another job's end, are not this card's.
+  const entries = [end("bg1 killed · 3s", "2026-12-04T09:59:00.000Z"), end("bg2 exited 0 · 1s", "2026-12-04T10:00:05.000Z"), end("bg1 exited 2 · 9s", "2026-12-04T10:00:09.000Z")];
+  expect(closed(card, entries, "reload")).toEqual({ ...card, status: "exited", exit: 2, end: "2026-12-04T10:00:09.000Z" });
+  expect(closed(card, entries.slice(0, 2), "reload")).toEqual({ ...card, status: "cut", cause: "reload", told: false });
+  expect(closed(card, [])).toEqual({ ...card, status: "cut", told: false });
 });
