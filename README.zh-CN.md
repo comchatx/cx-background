@@ -21,5 +21,3 @@ REPLACE
 ## 需要
 
 REPLACE
-
-REPLACE: README.md 中关于停止和删除键的那句，由文案席译。
