@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-background",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Lets cx keep working while long commands run.",
   "license": "MIT",
   "author": "ComChatX",
@@ -12,6 +12,14 @@
       "cx-background": {
         "en": "Tells cx how long a background command may run, and what stops it.",
         "zh": "告诉 cx 后台命令能运行多久、什么会让它停止。"
+      }
+    },
+    "prompts": {
+      "backup-files": {
+        "zh": "在后台把我的所有文件打包成一个带日期的 zip，做完告诉我有多大。"
+      },
+      "resize-images": {
+        "zh": "在后台把我文件里的每张商品图四周补白到 2000×2000，另存一份，原图保留。"
       }
     },
     "notices": {
@@ -52,11 +60,15 @@
     ],
     "skills": [
       "./skills"
+    ],
+    "prompts": [
+      "./prompts"
     ]
   },
   "files": [
     "extensions",
     "skills",
+    "prompts",
     "README.zh-CN.md"
   ],
   "scripts": {
