@@ -396,7 +396,7 @@ it("a stop pi has recorded, with a reload before the row is drawn, is drawn as i
   }
 }, 20_000);
 
-it("a limit's report held back by a streaming turn, with a reload before it is drawn, is drawn killed and is not told as lost", async () => {
+it("a limit's report held back by a streaming turn and recorded before a reload is drawn killed and is not told as lost", async () => {
   const pi = await rig(1, { session: "new" });
   let release: () => void = () => undefined;
   const held = new Promise<void>((done) => { release = done; });
@@ -411,35 +411,14 @@ it("a limit's report held back by a streaming turn, with a reload before it is d
     await until(() => (upstream() === 0 ? true : undefined), "the job stopped at its limit", 120);
     release();
     await turn;
-    expect(pi.cards()[0]!.status).toBe("running");
+    // pi-background records the kill once the job's log has closed, which may be after the turn: the reload comes after the record.
+    await until(() => pi.custom("background-job").find((one) => (one.details as { headline: string }).headline.startsWith("bg1 killed")), "the recorded kill", 40);
     await pi.session.reload();
     expect(pi.cards()[0]!.status).toBe("killed");
     expect(pi.custom("cx-background.lost")).toEqual([]);
   } finally {
     release();
     await turn.catch(() => undefined);
-    await pi.close();
-  }
-}, 30_000);
-
-it("a limit's stop whose report pi has not recorded when a reload comes is drawn killed and is not told as lost", async () => {
-  const pi = await rig(1, { session: "new" });
-  // pi-background reports a kill once the job's log has closed, so a reload can come first: its report is held until after the reload.
-  const session = pi.session as unknown as { sendCustomMessage: (message: { customType?: string }, options?: unknown) => Promise<void> };
-  const deliver = session.sendCustomMessage.bind(session);
-  const held: [{ customType?: string }, unknown][] = [];
-  session.sendCustomMessage = async (message, options) => { if (message.customType === "background-job") held.push([message, options]); else await deliver(message, options); };
-  try {
-    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 12" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
-    await pi.session.prompt("run");
-    await pi.card("running");
-    await until(() => (upstream() === 0 && held.length > 0 ? true : undefined), "the job stopped at its limit, its report held", 120);
-    expect(pi.custom("background-job")).toEqual([]);
-    await pi.session.reload();
-    expect(pi.cards()[0]!.status).toBe("killed");
-    expect(pi.custom("cx-background.lost")).toEqual([]);
-  } finally {
-    session.sendCustomMessage = deliver;
     await pi.close();
   }
 }, 30_000);

@@ -2,8 +2,7 @@
 
 ## 0.1.1
 
-- A command stopped at its time limit, with a reload of the conversation before pi-background recorded the stop, is drawn `killed`, not `cut` by the reload, and cx is not told it was lost.
-- The first release from the repository's workflow.
+- No change to the plugin; first release from the repository's workflow.
 
 ## 0.1.0
 

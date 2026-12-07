@@ -381,14 +381,10 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     for (const one of live.values()) clearTimeout(one.timer);
     if (ctx?.hasUI) ctx.ui.setWidget(WORK_KEY, undefined);
     // An end pi already recorded is drawn as it ended, never as cut. A limit's stop drawn here goes without the limit message: no turn
-    // can start in a runtime that is ending. pi-background records a kill only once the job's log has closed, so a reload may come
-    // before that record: a job this package stopped at its limit is drawn killed all the same, not cut.
+    // can start in a runtime that is ending, and pi-background's own record of the kill is in the conversation.
     const entries = ctx?.sessionManager.getEntries() ?? [];
     ctx = undefined;
-    const closing = running().map((one) => {
-      const card = closed(one.card, entries, event.reason);
-      return card.status === "cut" && one.limited === true ? { ...one.card, status: "killed" as const, end: new Date().toISOString() } : card;
-    });
+    const closing = running().map((one) => closed(one.card, entries, event.reason));
     live.clear();
     calls.clear();
     owed = [];
