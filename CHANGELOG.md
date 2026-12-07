@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- No change to the plugin; first release from the repository's workflow.
+
 ## 0.1.0
 
 - A new extension, `extensions/background-cards.ts`, writes one card a background job in the board's tab 后台任务, which `@comchatx/cx-schedule` draws under 后台命令. A job is a `bash` command that `pi-background` moved to the background, or a `bg_run` job. A card carries the command, when it started, how it ended and when.
