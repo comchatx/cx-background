@@ -422,6 +422,28 @@ it("a limit's report held back by a streaming turn, with a reload before it is d
   }
 }, 30_000);
 
+it("a limit's stop whose report pi has not recorded when a reload comes is drawn killed and is not told as lost", async () => {
+  const pi = await rig(1, { session: "new" });
+  // pi-background reports a kill once the job's log has closed, so a reload can come first: its report is held until after the reload.
+  const session = pi.session as unknown as { sendCustomMessage: (message: { customType?: string }, options?: unknown) => Promise<void> };
+  const deliver = session.sendCustomMessage.bind(session);
+  const held: [{ customType?: string }, unknown][] = [];
+  session.sendCustomMessage = async (message, options) => { if (message.customType === "background-job") held.push([message, options]); else await deliver(message, options); };
+  try {
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bg_run", { command: "sleep 12" })], { stopReason: "toolUse" }), ...pi.answers(4)]);
+    await pi.session.prompt("run");
+    await pi.card("running");
+    await until(() => (upstream() === 0 && held.length > 0 ? true : undefined), "the job stopped at its limit, its report held", 120);
+    expect(pi.custom("background-job")).toEqual([]);
+    await pi.session.reload();
+    expect(pi.cards()[0]!.status).toBe("killed");
+    expect(pi.custom("cx-background.lost")).toEqual([]);
+  } finally {
+    session.sendCustomMessage = deliver;
+    await pi.close();
+  }
+}, 30_000);
+
 it("a stop pi has recorded whose card the runtime's end could not write is drawn as it ended at the next start, and is not told as lost", async () => {
   let tab = "";
   const aside = () => `${tab}-aside`;
