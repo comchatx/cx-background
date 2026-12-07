@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Templates the Plugins page draws under Try it: `backup-files`, `resize-images` in `prompts/`, each one task in the seller's words, its Chinese in `comchatx.prompts`.
+
 ## 0.1.1
 
 - No change to the plugin; first release from the repository's workflow.
