@@ -27,7 +27,8 @@ pi-background's state in this process is the truth of a job; a card is its drawi
 
 ## The cards
 
-- A card is `<board>/后台任务/command-<pid>-<bgN>-<start ms>.md`. pi-background's ids start again after a reload, so a card is keyed by its log's pid and id and by its start.
+- A card is `<board>/background-tasks/command-<pid>-<bgN>-<start ms>.md`, in the folder `@comchatx/cx-schedule` declares for the tab; its name was `后台任务` before 0.2.0. This package moves nothing: cx-schedule takes the old folder in at each session start, this package's cards with it.
+- With this package updated and cx-schedule not, the rows go to `background-tasks/`, which the board draws as a tab of its own with no page, and the 后台任务 page shows no command rows until cx-schedule updates; with cx-schedule updated and this package not, the rows go to `后台任务/`, a tab of that name, and the next session start takes them in. The two are best released together. Nothing is lost either way. pi-background's ids start again after a reload, so a card is keyed by its log's pid and id and by its start.
 - Its front matter has one fact a line, each as JSON, as cx-schedule's cards do: `kind "command"`, `log`, `pid`, `job`, `command`, `start`, `status`, and once ended `exit` and `end`.
 - `status` is one of:
   - `running`;
