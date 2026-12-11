@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-- The command rows are written in `background-tasks/`, the folder `@comchatx/cx-schedule` 0.9.0 declares for the tab 后台任务 / Background tasks, in place of `后台任务/`. cx-schedule takes the rows of the old folder in at each session start.
+- The command rows are written in `background-tasks/`, the folder `@comchatx/cx-schedule` 0.8.0 declares for the tab 后台任务 / Background tasks, in place of `后台任务/`. cx-schedule takes the rows of the old folder in at each session start.
 
 ## 0.1.2
 
