@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-/** The board's tab cx-schedule declares and draws; this package writes its command rows there and declares no page. */
-export const TAB = "后台任务";
+/**
+ * The board's tab cx-schedule declares and draws (its `comchatx.board.tab`); this package writes its command rows there and declares no
+ * page. A package in pi has no board to ask for another package's tab, so it holds the same plain name.
+ */
+export const TAB = "background-tasks";
 /** The environment the computer hands each person's pi, naming that person's board. */
 export const PERSON_FACTS = "CX_PERSON_FACTS";
 /** pi-subagents' mark of the process that hosts helpers' sessions. */

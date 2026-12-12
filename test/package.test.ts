@@ -55,6 +55,6 @@ it("heads its two notices and pi-background's end report, by the customType pi r
   expect(source).toContain('customType: "cx-background.limit"');
 });
 
-it("writes its rows in the board's tab 后台任务, the tab cx-schedule declares and draws", () => {
-  expect(readFileSync(join(ROOT, "extensions", "background-cards.ts"), "utf8")).toContain('export const TAB = "后台任务";');
+it("writes its rows in the board's tab background-tasks, the folder cx-schedule declares and draws as 后台任务 / Background tasks", () => {
+  expect(readFileSync(join(ROOT, "extensions", "background-cards.ts"), "utf8")).toContain('export const TAB = "background-tasks";');
 });
