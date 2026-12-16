@@ -2,7 +2,7 @@
 
 ## 0.2.2
 
-- A background command's card says, on its own, what it is: titled 后台命令, it shows the command on one line and how it stands with its time, 「正在运行」, 「已完成」, 「失败」 or 「已停止」, as the 后台任务 page says them. The page draws the card as before. Cards written before this version are left as they are.
+- A background command's card says, on its own, what it is: its title is the command, on one line, and under it how it stands with its time in UTC, 「正在运行 / Running」, 「已完成 / Done」, 「失败 / Failed」 or 「已停止 / Stopped」, as the 后台任务 page says them. The page draws the card as before. Cards written before this version are left as they are.
 
 ## 0.2.1
 
