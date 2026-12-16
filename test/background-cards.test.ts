@@ -27,9 +27,9 @@ it("a card's facts are one JSON line each and read back as written; a field it d
   const card: Card = { file: fileOf(812, "bg2", 1764844920000), log: "/tmp/pi-bg/812-bg2.log", pid: 812, job: "bg2", command: "python3 pull.py \"a: b\"\nnext", start: "2025-12-04T10:42:00.000Z", status: "exited", exit: 3, end: "2025-12-04T10:44:00.000Z" };
   expect(card.file).toBe("command-812-bg2-1764844920000.md");
   const text = cardText(card);
-  expect(text).toBe('---\nkind: "command"\nlog: "/tmp/pi-bg/812-bg2.log"\npid: 812\njob: "bg2"\ncommand: "python3 pull.py \\"a: b\\"\\nnext"\nstart: "2025-12-04T10:42:00.000Z"\nstatus: "exited"\nexit: 3\nend: "2025-12-04T10:44:00.000Z"\n---\n');
+  expect(text).toBe('---\nkind: "command"\ntitle: "后台命令"\nlog: "/tmp/pi-bg/812-bg2.log"\npid: 812\njob: "bg2"\ncommand: "python3 pull.py \\"a: b\\"\\nnext"\nstart: "2025-12-04T10:42:00.000Z"\nstatus: "exited"\nexit: 3\nend: "2025-12-04T10:44:00.000Z"\n---\n\n```\npython3 pull.py "a: b"…\n```\n\n2025-12-04 10:44 UTC 失败\n');
   expect(readCard(card.file, text)).toEqual(card);
-  expect(readCard(card.file, text.replace(/\n---\n$/, '\npress: "remove"\n---\n'))).toEqual(card);
+  expect(readCard(card.file, text.replace(/\n---\n/, '\npress: "remove"\n---\n'))).toEqual(card);
   expect(readCard("schedule-x.md", '---\nkind: "task"\nid: "x"\n---\n')).toBeUndefined();
 });
 
@@ -72,4 +72,17 @@ it("a card no job runs is drawn by the first end recorded for its job at or afte
   expect(closed(card, entries, "reload")).toEqual({ ...card, status: "exited", exit: 2, end: "2026-12-04T10:00:09.000Z" });
   expect(closed(card, entries.slice(0, 2), "reload")).toEqual({ ...card, status: "cut", cause: "reload", told: false });
   expect(closed(card, [])).toEqual({ ...card, status: "cut", told: false });
+});
+
+it("a plain card says the command and how it stands in cx-schedule's page's words, at the time in UTC; a long command is cut to one line", () => {
+  const base: Card = { file: fileOf(812, "bg3", 1764844920000), log: "/tmp/pi-bg/812-bg3.log", pid: 812, job: "bg3", command: "sleep 5", start: "2025-12-04T10:42:00.000Z", status: "running" };
+  const words = (card: Card): string => cardText(card).split("\n---\n")[1]!;
+  expect(words(base)).toBe("\n```\nsleep 5\n```\n\n2025-12-04 10:42 UTC 正在运行\n");
+  const end = "2025-12-04T10:47:00.000Z";
+  expect([
+    words({ ...base, status: "exited", exit: 0, end }), words({ ...base, status: "exited", exit: 1, end }), words({ ...base, status: "failed", end }),
+    words({ ...base, status: "killed", end }), words({ ...base, status: "cut", end }),
+  ].map((one) => one.trim().split("\n").at(-1))).toEqual(["2025-12-04 10:47 UTC 已完成", "2025-12-04 10:47 UTC 失败", "2025-12-04 10:47 UTC 失败", "2025-12-04 10:47 UTC 已停止", "2025-12-04 10:47 UTC 已停止"]);
+  expect(words({ ...base, command: "x".repeat(100) })).toContain(`\n${"x".repeat(80)}…\n`);
+  expect(cardText(base).split("\n")[2]).toBe('title: "后台命令"');
 });

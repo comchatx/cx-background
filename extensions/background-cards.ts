@@ -67,14 +67,34 @@ export function personDir(cwd: string, facts: string | undefined = process.env[P
 /** A job's card file: keyed by its log path's pid and id and by its start, since ids start again after a reload. */
 export const fileOf = (pid: number, job: string, start: number): string => `${PREFIX}${pid}-${job}-${start}.md`;
 
-/** The card's file: its facts in its front matter, one a line, each as JSON. */
+/** A plain card's title, the package's own name, for a board that draws the file without cx-schedule's page. */
+const TITLE = "后台命令";
+/** How a command stands, in the words cx-schedule's page says it with, and the time it says it at. */
+function standing(card: Card): { readonly words: string; readonly at: string } {
+  if (card.status === "running") return { words: "正在运行", at: card.start };
+  const at = card.end ?? card.start;
+  if (card.status === "killed" || card.status === "cut") return { words: "已停止", at };
+  return { words: card.status === "exited" && card.exit === 0 ? "已完成" : "失败", at };
+}
+/** The command as one line: its first, cut at 80 characters, with … where anything was left out. */
+const shortened = (command: string): string => {
+  const first = command.split(/\r?\n/)[0] ?? "";
+  return first.length > 80 || first !== command ? `${first.slice(0, 80)}…` : first;
+};
+
+/** The card's file: its facts in its front matter, one a line, each as JSON; under them, for a board without cx-schedule's page, its words. */
 export function cardText(card: Card): string {
-  const facts: [string, unknown][] = [["kind", "command"], ["log", card.log], ["pid", card.pid], ["job", card.job], ["command", card.command], ["start", card.start], ["status", card.status]];
+  const facts: [string, unknown][] = [["kind", "command"], ["title", TITLE], ["log", card.log], ["pid", card.pid], ["job", card.job], ["command", card.command], ["start", card.start], ["status", card.status]];
   if (card.exit !== undefined) facts.push(["exit", card.exit]);
   if (card.end !== undefined) facts.push(["end", card.end]);
   if (card.cause !== undefined) facts.push(["cause", card.cause]);
   if (card.told !== undefined) facts.push(["told", card.told]);
-  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`;
+  const line = shortened(card.command);
+  const fence = line.includes("```") ? "````" : "```";
+  const { words, at } = standing(card);
+  // The time in UTC, said so: the computer's clock is not the seller's.
+  const when = `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n${fence}\n${line}\n${fence}\n\n${when} ${words}\n`;
 }
 
 const STATUSES = new Set<Status>(["running", "exited", "killed", "failed", "cut"]);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- A background command's card says, on its own, what it is: titled 后台命令, it shows the command on one line and how it stands with its time, 「正在运行」, 「已完成」, 「失败」 or 「已停止」, as the 后台任务 page says them. The page draws the card as before. Cards written before this version are left as they are.
+
 ## 0.2.1
 
 - A command that has moved to the background is marked as still running in the conversation's record, so the chat can stop showing its card as finished. What cx reads is unchanged.
