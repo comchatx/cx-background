@@ -16,6 +16,8 @@ pi-background reports in English, and the extension reads three of its forms. Ea
 | A `bg_run` job started | the result's `details: { id, log }` | `tool_result` |
 | A job ended | a `background-job` custom message whose `details.headline` is `bgN exited C · …`, `bgN killed · …` or `bgN failed · …` | the conversation's entries |
 
+At a moved command's `tool_result` the extension answers with `details: { ...details, "comchatx.work": { running: "bgN" } }` (`MARK`): the record says the command runs on, and the page draws no time on that step. pi's model connectors send no `details`, so cx reads the same words. The mark names no package: any package whose tool returns while its work runs on can put `"comchatx.work": { running: <its id> }` in that result's `details` for the page to read it the same way.
+
 - A kill, and the first of several jobs started in one turn to succeed, are recorded without waking cx and fire no hook another package hears. So for as long as any card of this process is drawn running, the extension reads the conversation's new entries once a second, and it stops when none is. pi holds a report back while a turn streams, so the reader is still there when it lands. A row whose end never comes in a form the extension reads keeps the reader going until the next start cuts it.
 - `bgN exited null` (a process ended by a signal) is read as failed. A watch's match (`bgN matched /…/`) and a held group (`bgN, bgM still running`) are not ends.
 - `builds` names no version, and a box installs npm's latest. If the maker changes one of these forms, an end is missed and its row stays running until the next start marks it stopped. Nothing more is built for that case.

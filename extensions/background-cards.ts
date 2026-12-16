@@ -103,6 +103,9 @@ export function readCard(file: string, raw: string): Card | undefined {
   };
 }
 
+/** The key of the mark a package puts in a tool's result whose work runs on past it: `details["comchatx.work"].running` names that work. */
+export const MARK = "comchatx.work";
+
 /** The job a moved bash result names, with its log; none where the result is not a move. */
 export function movedOf(text: string): { readonly job: string; readonly log: string } | undefined {
   const job = MOVED.exec(text)?.[1];
@@ -295,8 +298,10 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     if (event.toolName === "bash") {
       if (event.structuredContent !== undefined) return;
       const moved = movedOf(event.content.map((part) => ("text" in part ? part.text : "")).join(""));
-      if (moved !== undefined) begin(moved.job, moved.log, started, limitOf(event.input.timeout, limit));
-      return;
+      if (moved === undefined) return;
+      begin(moved.job, moved.log, started, limitOf(event.input.timeout, limit));
+      // The result says in its record that the command runs on, for a page that would otherwise time it as ended; the model reads the same words.
+      return { details: { ...(event.details as object | undefined), [MARK]: { running: moved.job } } };
     }
     if (event.toolName === "bg_run") {
       const details = event.details as { id?: unknown; log?: unknown } | undefined;
