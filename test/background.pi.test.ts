@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import { backgroundCards, cardsIn, cardText, COMMAND, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
+import { backgroundCards, cardsIn, cardText, COMMAND, MARK, readCard, RUNNING, TAB, WORK_KEY, type Card } from "../extensions/background-cards.js";
 import { box, messages, textOf, until } from "./box.js";
 
 // pi itself, in-process, on a scripted model, with pi-background 0.4.10 and this package's extension, bound as the box binds it (RPC).
@@ -40,6 +40,10 @@ it("a bash command that moves to the background is a running row, with the work-
     const move = await until(() => [...movable.values()][0], "the command movable");
     move();
     await turn;
+    // The move's result says in its record that the command runs on; the words cx reads are pi-background's own.
+    const moved = messages(pi.session).find((one) => one.role === "toolResult" && one.toolName === "bash");
+    expect(moved?.details).toEqual({ [MARK]: { running: "bg1" } });
+    expect(textOf(moved?.content)).toMatch(/^Still running after \S+, so it moved to the background as bg1\. /);
     const running = await pi.card("running");
     expect(running).toMatchObject({ job: "bg1", command: "sleep 5; echo pulled", pid: process.pid });
     expect(running.file).toBe(`command-${process.pid}-bg1-${Date.parse(running.start)}.md`);
@@ -57,6 +61,22 @@ it("a bash command that moves to the background is a running row, with the work-
   }
 }, 30_000);
 
+it("without this package a moved command's result carries no mark, as before", async () => {
+  const pi = await box();
+  try {
+    const movable = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.movable")] as Map<string, () => void>;
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 5; echo pulled" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Noted.")]), fauxAssistantMessage([fauxText("Noted.")])]);
+    const turn = pi.session.prompt("pull the orders");
+    (await until(() => [...movable.values()][0], "the command movable"))();
+    await turn;
+    const moved = messages(pi.session).find((one) => one.role === "toolResult" && one.toolName === "bash");
+    expect(textOf(moved?.content)).toMatch(/moved to the background as bg1\. /);
+    expect(moved?.details).toBeUndefined();
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
 it("a command that ends before it would move leaves no row, and a bg_run job's exit code ends its row as a failure", async () => {
   const pi = await rig();
   try {
@@ -69,6 +89,9 @@ it("a command that ends before it would move leaves no row, and a bg_run job's e
     const failed = await pi.card("exited");
     expect(failed).toMatchObject({ job: "bg1", command: "sleep 1; exit 3", exit: 3 });
     expect(pi.cards()).toHaveLength(1);
+    // A command that ended in its turn, and a bg_run job, carry no mark.
+    const results = messages(pi.session).filter((one) => one.role === "toolResult");
+    expect(results.map((one) => [one.toolName, (one.details as Record<string, unknown> | undefined)?.[MARK]])).toEqual([["bash", undefined], ["bg_run", undefined]]);
   } finally {
     await pi.close();
   }

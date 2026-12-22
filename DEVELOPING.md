@@ -16,6 +16,8 @@ pi-background reports in English, and the extension reads three of its forms. Ea
 | A `bg_run` job started | the result's `details: { id, log }` | `tool_result` |
 | A job ended | a `background-job` custom message whose `details.headline` is `bgN exited C · …`, `bgN killed · …` or `bgN failed · …` | the conversation's entries |
 
+At a moved command's `tool_result` the extension answers with `details: { ...details, "comchatx.work": { running: "bgN" } }` (`MARK`): the record says the command runs on, and the page draws no time on that step. pi's model connectors send no `details`, so cx reads the same words. The mark names no package: any package whose tool returns while its work runs on can put `"comchatx.work": { running: <its id> }` in that result's `details` for the page to read it the same way.
+
 - A kill, and the first of several jobs started in one turn to succeed, are recorded without waking cx and fire no hook another package hears. So for as long as any card of this process is drawn running, the extension reads the conversation's new entries once a second, and it stops when none is. pi holds a report back while a turn streams, so the reader is still there when it lands. A row whose end never comes in a form the extension reads keeps the reader going until the next start cuts it.
 - `bgN exited null` (a process ended by a signal) is read as failed. A watch's match (`bgN matched /…/`) and a held group (`bgN, bgM still running`) are not ends.
 - `builds` names no version, and a box installs npm's latest. If the maker changes one of these forms, an end is missed and its row stays running until the next start marks it stopped. Nothing more is built for that case.
@@ -28,6 +30,7 @@ pi-background's state in this process is the truth of a job; a card is its drawi
 ## The cards
 
 - A card is `<board>/background-tasks/command-<pid>-<bgN>-<start ms>.md`, in the folder `@comchatx/cx-schedule` declares for the tab; its name was `后台任务` before 0.2.0. This package moves nothing: cx-schedule takes the old folder in at each session start, this package's cards with it.
+- A card carries its own words, for a board that draws the file without cx-schedule's page: the front matter's `title` is the command's first line, cut at 80 characters, with … where anything was left out; under the front matter, one line of how it stands, `YYYY-MM-DD HH:MM UTC` then 正在运行 / Running (from its start), 已完成 / Done, 失败 / Failed or 已停止 / Stopped (from its end), cx-schedule's page's words in both its languages, since the extension does not know the seller's. The page reads the front matter alone, as before.
 - With this package updated and cx-schedule not, the rows go to `background-tasks/`, which the board draws as a tab of its own with no page, and the 后台任务 page shows no command rows until cx-schedule updates; with cx-schedule updated and this package not, the rows go to `后台任务/`, a tab of that name, and the next session start takes them in. The two are best released together. Nothing is lost either way. pi-background's ids start again after a reload, so a card is keyed by its log's pid and id and by its start.
 - Its front matter has one fact a line, each as JSON, as cx-schedule's cards do: `kind "command"`, `log`, `pid`, `job`, `command`, `start`, `status`, and once ended `exit` and `end`.
 - `status` is one of:

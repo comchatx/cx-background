@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- A background command's card says, on its own, what it is: its title is the command, on one line, and under it how it stands with its time in UTC, 「正在运行 / Running」, 「已完成 / Done」, 「失败 / Failed」 or 「已停止 / Stopped」, as the 后台任务 page says them. The page draws the card as before. Cards written before this version are left as they are.
+
+## 0.2.1
+
+- A command that has moved to the background is marked as still running in the conversation's record, so the chat can stop showing its card as finished. What cx reads is unchanged.
+
 ## 0.2.0
 
 - The command rows are written in `background-tasks/`, the folder `@comchatx/cx-schedule` 0.8.0 declares for the tab 后台任务 / Background tasks, in place of `后台任务/`. cx-schedule takes the rows of the old folder in at each session start.

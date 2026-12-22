@@ -67,14 +67,30 @@ export function personDir(cwd: string, facts: string | undefined = process.env[P
 /** A job's card file: keyed by its log path's pid and id and by its start, since ids start again after a reload. */
 export const fileOf = (pid: number, job: string, start: number): string => `${PREFIX}${pid}-${job}-${start}.md`;
 
-/** The card's file: its facts in its front matter, one a line, each as JSON. */
+/** How a command stands, in the words cx-schedule's page says it with, in both its languages, since nothing here knows the seller's; and the time it says it at. */
+function standing(card: Card): { readonly words: string; readonly at: string } {
+  if (card.status === "running") return { words: "正在运行 / Running", at: card.start };
+  const at = card.end ?? card.start;
+  if (card.status === "killed" || card.status === "cut") return { words: "已停止 / Stopped", at };
+  return { words: card.status === "exited" && card.exit === 0 ? "已完成 / Done" : "失败 / Failed", at };
+}
+/** The command as one line: its first, cut at 80 characters, with … where anything was left out. */
+const shortened = (command: string): string => {
+  const first = command.split(/\r?\n/)[0] ?? "";
+  return first.length > 80 || first !== command ? `${first.slice(0, 80)}…` : first;
+};
+
+/** The card's file: its facts in its front matter, one a line, each as JSON, its title the command; under them, for a board without cx-schedule's page, how it stands. */
 export function cardText(card: Card): string {
-  const facts: [string, unknown][] = [["kind", "command"], ["log", card.log], ["pid", card.pid], ["job", card.job], ["command", card.command], ["start", card.start], ["status", card.status]];
+  const facts: [string, unknown][] = [["kind", "command"], ["title", shortened(card.command)], ["log", card.log], ["pid", card.pid], ["job", card.job], ["command", card.command], ["start", card.start], ["status", card.status]];
   if (card.exit !== undefined) facts.push(["exit", card.exit]);
   if (card.end !== undefined) facts.push(["end", card.end]);
   if (card.cause !== undefined) facts.push(["cause", card.cause]);
   if (card.told !== undefined) facts.push(["told", card.told]);
-  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`;
+  const { words, at } = standing(card);
+  // The time in UTC, said so: the computer's clock is not the seller's.
+  const when = `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n${when} ${words}\n`;
 }
 
 const STATUSES = new Set<Status>(["running", "exited", "killed", "failed", "cut"]);
@@ -102,6 +118,9 @@ export function readCard(file: string, raw: string): Card | undefined {
     ...(typeof told === "boolean" ? { told } : {}),
   };
 }
+
+/** The key of the mark a package puts in a tool's result whose work runs on past it: `details["comchatx.work"].running` names that work. */
+export const MARK = "comchatx.work";
 
 /** The job a moved bash result names, with its log; none where the result is not a move. */
 export function movedOf(text: string): { readonly job: string; readonly log: string } | undefined {
@@ -295,8 +314,10 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     if (event.toolName === "bash") {
       if (event.structuredContent !== undefined) return;
       const moved = movedOf(event.content.map((part) => ("text" in part ? part.text : "")).join(""));
-      if (moved !== undefined) begin(moved.job, moved.log, started, limitOf(event.input.timeout, limit));
-      return;
+      if (moved === undefined) return;
+      begin(moved.job, moved.log, started, limitOf(event.input.timeout, limit));
+      // The result says in its record that the command runs on, for a page that would otherwise time it as ended; the model reads the same words.
+      return { details: { ...(event.details as object | undefined), [MARK]: { running: moved.job } } };
     }
     if (event.toolName === "bg_run") {
       const details = event.details as { id?: unknown; log?: unknown } | undefined;
