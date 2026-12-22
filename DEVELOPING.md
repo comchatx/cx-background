@@ -46,7 +46,7 @@ pi-background's state in this process is the truth of a job; a card is its drawi
   - Where the platform has no `cxBoard.command`, the page draws no key, and the cards stay.
 - **Fail closed.** Before the limit's or a stopped turn's `/bg kill`, `/bg` is checked to be a registered extension command (`pi.getCommands()`). Where it is not, nothing is sent, since pi would take the text as the seller's message. The platform makes the same check for a page's command (`not_registered`).
 - Ended rows are not cleared by themselves. Each command over 120 s adds a row, likely a few a day; the seller removes them with ×.
-- **Helpers.** Nothing is done in a helper's process (`PI_SUBAGENT_CHILD=1`), so a helper's jobs have no row.
+- **Helpers.** The extension runs in a helper's pi (`PI_SUBAGENT_CHILD=1`) as in cx's: `extensions/background-cards.ts` says how its card, its ■ and its board differ (`helperOf`, `boardOf`, `stopFile`, `closeGone`), and `test/helper.pi.test.ts` holds them.
 
 ## Limits
 

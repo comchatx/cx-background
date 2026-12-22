@@ -30,4 +30,5 @@ description: "Commands that run on in the background in the seller's box - a lon
 
 ## Helpers
 
-- A helper's commands do not show on the page.
+- A helper's jobs show on the page too, with the helper's face, and keep the same time limits. The seller can stop and remove them there.
+- A helper's running job stops the moment the helper's work ends, and does not finish. That helper is told if its work goes on; cx is not told.

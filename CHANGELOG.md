@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- A background command a helper starts has its row on the 后台任务 page, with the helper's name and face (`runner`, `who`), on its asker's board. It keeps the same time limit, and the helper is told when it reaches it or was lost. Before, a helper's commands were listed nowhere, had no limit and were not told.
+- `/cx-background stop <key>` stops a helper's job from cx's pi, for the row's ■: a helper's jobs are numbered in its own pi, so `/bg kill bg1` would stop cx's. `remove` refuses a helper's job still running.
+- A helper's job stops when the helper's work ends. Its card says stopped; where the helper's pi ended without a word, cx's next start or turn marks it so.
+- A helper's card is `command-<pid>-<bgN>-<start ms>-helper.md`. It needs cx-schedule 0.13.0 to be drawn; an older one leaves it out.
+
 ## 0.2.2
 
 - A background command's card says, on its own, what it is: its title is the command, on one line, and under it how it stands with its time in UTC, 「正在运行 / Running」, 「已完成 / Done」, 「失败 / Failed」 or 「已停止 / Stopped」, as the 后台任务 page says them. The page draws the card as before. Cards written before this version are left as they are.
