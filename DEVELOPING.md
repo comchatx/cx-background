@@ -30,7 +30,7 @@ pi-background's state in this process is the truth of a job; a card is its drawi
 ## The cards
 
 - A card is `<board>/background-tasks/command-<pid>-<bgN>-<start ms>.md`, in the folder `@comchatx/cx-schedule` declares for the tab; its name was `后台任务` before 0.2.0. This package moves nothing: cx-schedule takes the old folder in at each session start, this package's cards with it.
-- A card carries its own words, for a board that draws the file without cx-schedule's page: the front matter's `title` is the command's first line, cut at 80 characters, with … where anything was left out; under the front matter, one line of how it stands, `YYYY-MM-DD HH:MM UTC` then 正在运行 / Running (from its start), 已完成 / Done, 失败 / Failed or 已停止 / Stopped (from its end), cx-schedule's page's words in both its languages, since the extension does not know the seller's. The page reads the front matter alone, as before.
+- A card carries its own words, for a board that draws the file without cx-schedule's page: the front matter's `title` is the command's first line, cut at 80 characters, with … where anything was left out; under the front matter, one line of how it stands and its start or its end in UTC, in Chinese where more than half of the seller's messages in cx's conversation have a Chinese character, else in English: the computer is told no language. The page reads the front matter alone, as before.
 - With this package updated and cx-schedule not, the rows go to `background-tasks/`, which the board draws as a tab of its own with no page, and the 后台任务 page shows no command rows until cx-schedule updates; with cx-schedule updated and this package not, the rows go to `后台任务/`, a tab of that name, and the next session start takes them in. The two are best released together. Nothing is lost either way. pi-background's ids start again after a reload, so a card is keyed by its log's pid and id and by its start.
 - Its front matter has one fact a line, each as JSON, as cx-schedule's cards do: `kind "command"`, `log`, `pid`, `job`, `command`, `start`, `status`, and once ended `exit` and `end`.
 - `status` is one of:
@@ -46,7 +46,7 @@ pi-background's state in this process is the truth of a job; a card is its drawi
   - Where the platform has no `cxBoard.command`, the page draws no key, and the cards stay.
 - **Fail closed.** Before the limit's or a stopped turn's `/bg kill`, `/bg` is checked to be a registered extension command (`pi.getCommands()`). Where it is not, nothing is sent, since pi would take the text as the seller's message. The platform makes the same check for a page's command (`not_registered`).
 - Ended rows are not cleared by themselves. Each command over 120 s adds a row, likely a few a day; the seller removes them with ×.
-- **Helpers.** Nothing is done in a helper's process (`PI_SUBAGENT_CHILD=1`), so a helper's jobs have no row.
+- **Helpers.** The extension runs in a helper's pi (`PI_SUBAGENT_CHILD=1`) as in cx's: `extensions/background-cards.ts` says how its card, its ■ and its board differ (`helperOf`, `boardOf`, `stopFile`, `closeGone`), and `test/helper.pi.test.ts` holds them.
 
 ## Limits
 

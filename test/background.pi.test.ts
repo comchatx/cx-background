@@ -170,7 +170,8 @@ it("the remove key's command refuses words that are no row's key, and removes a 
     writeFileSync(join(pi.tab, left.file), cardText(left));
     await pi.session.prompt(`/${COMMAND} remove ../../etc`);
     await pi.session.prompt(`/${COMMAND} bg2`);
-    expect(pi.errors).toEqual([`Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>`, `Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>`]);
+    const usage = `Usage: /${COMMAND} remove <pid>-<bgN>-<start ms>[-helper] | stop <pid>-<bgN>-<start ms>-helper`;
+    expect(pi.errors).toEqual([usage, usage]);
     expect(pi.cards()).toEqual([left]);
     await pi.session.prompt(`/${COMMAND} remove 4242-bg2-${Date.parse(start)}`);
     expect(pi.cards()).toEqual([]);
