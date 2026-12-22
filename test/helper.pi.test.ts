@@ -123,3 +123,26 @@ it("a helper's rows go to its asker's board, whoever's environment its pi carrie
   expect([helperOf({ [CHILD]: "1" }), helperOf({})]).toEqual([{ agent: "" }, undefined]);
   expect(existsSync(join(cwd, "board", "gone"))).toBe(false);
 });
+
+it("a card is said in the language cx's conversation is held in, a helper's with it, whatever language its task is worded in", async () => {
+  const line = (tab: string, card: Card): string => readFileSync(join(tab, card.file), "utf8").trim().split("\n").at(-1)!;
+  const home = scratch();
+  const cx = await pi(home);
+  cx.faux.setResponses([started("sleep 30"), said(), started("sleep 32"), said(), said(), said()]);
+  await cx.session.prompt("在后台跑一下");
+  expect(line(cx.tab, cx.of(false)!)).toMatch(/^正在运行，开始于 \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
+  const helper = await pi(home, runOf(home, { agent: "buy-box", owner: "seller" }));
+  helper.faux.setResponses([started("sleep 31"), said(), said()]);
+  await helper.session.prompt("Pull the reviews");
+  expect(line(helper.tab, helper.of(true)!)).toMatch(/^正在运行，开始于 /);
+  await helper.close();
+  expect(line(cx.tab, cx.of(true)!)).toMatch(/^已停止，开始于 /);
+
+  const other = await pi(scratch());
+  other.faux.setResponses([started("sleep 30"), said(), said()]);
+  await other.session.prompt("Run it in the background; the supplier is 义乌水杯厂");
+  expect(line(other.tab, other.of(false)!)).toMatch(/^正在运行/);
+  await other.session.prompt("Thanks");
+  await other.close();
+  expect(line(other.tab, other.of(false)!)).toMatch(/^Stopped, started /);
+}, 40_000);

@@ -6,6 +6,7 @@
 - `/cx-background stop <key>` stops a helper's job from cx's pi, for the row's ■: a helper's jobs are numbered in its own pi, so `/bg kill bg1` would stop cx's. `remove` refuses a helper's job still running.
 - A helper's job stops when the helper's work ends. Its card says stopped; where the helper's pi ended without a word, cx's next start or turn marks it so.
 - A helper's card is `command-<pid>-<bgN>-<start ms>-helper.md`. It needs cx-schedule 0.13.0 to be drawn; an older one leaves it out.
+- A card's own line, for a board without the 后台任务 page, is in one language, the one the seller writes to cx in, and says whether its time is the start or the end: 「正在运行，开始于 2026-12-22 01:41 UTC」, "Done, ended 2026-12-22 01:43 UTC". A card written before keeps its line until it is next written.
 
 ## 0.2.2
 

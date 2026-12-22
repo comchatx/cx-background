@@ -18,6 +18,8 @@ export const RUN_ENV = "CX_HELPER_RUN";
 export const FACTS = "cx-schedule:run:v1:state";
 /** The helpers' facts as cx's pi last heard them, in the tab beside the cards, for the helpers' own pi, which hear no such word. */
 const FACTS_FILE = ".helpers.json";
+/** `zh` or `en`, the language cx's conversation is held in: in the tab, for a conversation not yet begun and for helpers, whose task cx words. */
+const LANGUAGE_FILE = ".language";
 /** The platform's work-in-hand key: while it reads above zero the computer stays on and the steward's own reloads wait. */
 export const WORK_KEY = "comchatx.work/background";
 /** pi-background's own count of its running jobs. */
@@ -108,12 +110,15 @@ export function gone(card: Card, bootMs = Date.now() - uptime() * 1000): boolean
 /** A job's card file: keyed by its log path's pid and id and by its start, since ids start again after a reload; a helper's says so. */
 export const fileOf = (pid: number, job: string, start: number, helped = false): string => `${PREFIX}${pid}-${job}-${start}${helped ? "-helper" : ""}.md`;
 
-/** How a command stands, in the words cx-schedule's page says it with, in both its languages, since nothing here knows the seller's; and the time it says it at. */
-function standing(card: Card): { readonly words: string; readonly at: string } {
-  if (card.status === "running") return { words: "正在运行 / Running", at: card.start };
-  const at = card.end ?? card.start;
-  if (card.status === "killed" || card.status === "cut") return { words: "已停止 / Stopped", at };
-  return { words: card.status === "exited" && card.exit === 0 ? "已完成 / Done" : "失败 / Failed", at };
+/** How a command stands, in the words cx-schedule's page says it with, in one language; and its time, said to be its start or its end. */
+function standing(card: Card, zh: boolean): string {
+  // The time in UTC, said so: the computer's clock is not the seller's.
+  const when = (iso: string): string => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+  if (card.status === "running") return zh ? `正在运行，开始于 ${when(card.start)}` : `Running, started ${when(card.start)}`;
+  const [word, words] = card.status === "killed" || card.status === "cut" ? ["Stopped", "已停止"] : card.status === "exited" && card.exit === 0 ? ["Done", "已完成"] : ["Failed", "失败"];
+  // A card without its end's time gives the one it has, as what it is.
+  if (card.end === undefined) return zh ? `${words}，开始于 ${when(card.start)}` : `${word}, started ${when(card.start)}`;
+  return zh ? `${words}，结束于 ${when(card.end)}` : `${word}, ended ${when(card.end)}`;
 }
 /** The command as one line: its first, cut at 80 characters, with … where anything was left out. */
 const shortened = (command: string): string => {
@@ -122,17 +127,14 @@ const shortened = (command: string): string => {
 };
 
 /** The card's file: its facts in its front matter, one a line, each as JSON, its title the command; under them, for a board without cx-schedule's page, how it stands. */
-export function cardText(card: Card): string {
+export function cardText(card: Card, zh = false): string {
   const facts: [string, unknown][] = [["kind", "command"], ["title", shortened(card.command)], ["log", card.log], ["pid", card.pid], ["job", card.job], ["command", card.command], ["start", card.start], ["status", card.status]];
   if (card.exit !== undefined) facts.push(["exit", card.exit]);
   if (card.end !== undefined) facts.push(["end", card.end]);
   if (card.cause !== undefined) facts.push(["cause", card.cause]);
   if (card.told !== undefined) facts.push(["told", card.told]);
   for (const key of ["runner", "who", "session"] as const) if (card[key] !== undefined) facts.push([key, card[key]]);
-  const { words, at } = standing(card);
-  // The time in UTC, said so: the computer's clock is not the seller's.
-  const when = `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
-  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n${when} ${words}\n`;
+  return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n${standing(card, zh)}\n`;
 }
 
 const STATUSES = new Set<Status>(["running", "exited", "killed", "failed", "cut"]);
@@ -258,6 +260,14 @@ type Started = { readonly start: number; readonly command: string };
 function factsIn(tab: string): Record<string, unknown> {
   try { const all = JSON.parse(readFileSync(join(tab, FACTS_FILE), "utf8")) as unknown; return typeof all === "object" && all !== null ? all as Record<string, unknown> : {}; } catch { return {}; }
 }
+/**
+ * Whether a conversation is held in Chinese: more than half of its messages from the seller have a Chinese character. The computer is told
+ * no language of the seller's, so their own words say it; none where they have written nothing yet.
+ */
+export function inChinese(entries: Entries): boolean | undefined {
+  const said = entries.flatMap((entry) => (entry.type === "message" && entry.message.role === "user" ? [JSON.stringify(entry.message.content)] : []));
+  return said.length === 0 ? undefined : said.filter((one) => /\p{Script=Han}/u.test(one)).length * 2 > said.length;
+}
 /** The file by which cx's pi asks the pi of a helper to stop a job: beside the job's card, under a dot name the board does not list. */
 const stopFile = (tab: string, file: string): string => join(tab, `.stop-${file}`);
 
@@ -300,12 +310,17 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     shownCount = n;
     ctx.ui.setWidget(WORK_KEY, n > 0 ? [String(n)] : undefined);
   };
+  const zh = (): boolean => {
+    const own = ctx === undefined || helper !== undefined ? undefined : inChinese(ctx.sessionManager.getEntries());
+    if (own !== undefined) return own;
+    try { return readFileSync(join(tab!, LANGUAGE_FILE), "utf8") === "zh"; } catch { return ctx !== undefined && inChinese(ctx.sessionManager.getEntries()) === true; }
+  };
   /** Writes a card; a write that fails is logged once and mended by the card's next write. */
   const save = (card: Card): boolean => {
     if (tab === undefined) return false;
     try {
       const who = helper === undefined ? undefined : factsIn(tab)[helper.agent];
-      write(tab, card.file, cardText(who === undefined ? card : { ...card, who }));
+      write(tab, card.file, cardText(who === undefined ? card : { ...card, who }, zh()));
       warned.delete(`write ${card.file}`);
       return true;
     } catch (error) {
@@ -367,7 +382,13 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     save(card);
   };
 
+  /** cx's language, kept before a tool of its turn can start a command or a helper. */
+  let kept: boolean | undefined;
   pi.on("tool_call", (event) => {
+    if (helper === undefined && tab !== undefined && kept !== zh()) {
+      kept = zh();
+      try { write(tab, LANGUAGE_FILE, kept ? "zh" : "en"); } catch (error) { warn("language", `could not write ${LANGUAGE_FILE}: ${String(error)}`); }
+    }
     if (event.toolName !== "bash" && event.toolName !== "bg_run") return;
     calls.set(event.toolCallId, { start: Date.now(), command: String((event.input as { command?: unknown }).command ?? "") });
   });
@@ -507,7 +528,6 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
     // An end pi already recorded is drawn as it ended, never as cut. A limit's stop drawn here goes without the limit message: no turn
     // can start in a runtime that is ending, and pi-background's own record of the kill is in the conversation.
     const entries = ctx?.sessionManager.getEntries() ?? [];
-    ctx = undefined;
     const closing = running().map((one) => closed(one.card, entries, event.reason));
     live.clear();
     calls.clear();
@@ -516,6 +536,7 @@ export function backgroundCards(pi: ExtensionAPI, limit: number = LIMIT_SECONDS)
       save(card);
       if (helper !== undefined && tab !== undefined) rmSync(stopFile(tab, card.file), { force: true });
     }
+    ctx = undefined;
   });
 }
 

@@ -27,7 +27,7 @@ it("a card's facts are one JSON line each and read back as written; a field it d
   const card: Card = { file: fileOf(812, "bg2", 1764844920000), log: "/tmp/pi-bg/812-bg2.log", pid: 812, job: "bg2", command: "python3 pull.py \"a: b\"\nnext", start: "2025-12-04T10:42:00.000Z", status: "exited", exit: 3, end: "2025-12-04T10:44:00.000Z" };
   expect(card.file).toBe("command-812-bg2-1764844920000.md");
   const text = cardText(card);
-  expect(text).toBe('---\nkind: "command"\ntitle: "python3 pull.py \\"a: b\\"…"\nlog: "/tmp/pi-bg/812-bg2.log"\npid: 812\njob: "bg2"\ncommand: "python3 pull.py \\"a: b\\"\\nnext"\nstart: "2025-12-04T10:42:00.000Z"\nstatus: "exited"\nexit: 3\nend: "2025-12-04T10:44:00.000Z"\n---\n\n2025-12-04 10:44 UTC 失败 / Failed\n');
+  expect(text).toBe('---\nkind: "command"\ntitle: "python3 pull.py \\"a: b\\"…"\nlog: "/tmp/pi-bg/812-bg2.log"\npid: 812\njob: "bg2"\ncommand: "python3 pull.py \\"a: b\\"\\nnext"\nstart: "2025-12-04T10:42:00.000Z"\nstatus: "exited"\nexit: 3\nend: "2025-12-04T10:44:00.000Z"\n---\n\nFailed, ended 2025-12-04 10:44 UTC\n');
   expect(readCard(card.file, text)).toEqual(card);
   expect(readCard(card.file, text.replace(/\n---\n/, '\npress: "remove"\n---\n'))).toEqual(card);
   expect(readCard("schedule-x.md", '---\nkind: "task"\nid: "x"\n---\n')).toBeUndefined();
@@ -74,16 +74,15 @@ it("a card no job runs is drawn by the first end recorded for its job at or afte
   expect(closed(card, [])).toEqual({ ...card, status: "cut", told: false });
 });
 
-it("a plain card's title is the command, cut to one line, and under it how it stands in both of cx-schedule's page's languages, at the time in UTC", () => {
+it("a plain card's title is the command, cut to one line, and under it how it stands in the seller's language, its time in UTC said to be its start or its end", () => {
   const base: Card = { file: fileOf(812, "bg3", 1764844920000), log: "/tmp/pi-bg/812-bg3.log", pid: 812, job: "bg3", command: "sleep 5", start: "2025-12-04T10:42:00.000Z", status: "running" };
-  const words = (card: Card): string => cardText(card).split("\n---\n")[1]!;
+  const words = (card: Card, zh = true): string => cardText(card, zh).split("\n---\n")[1]!;
   const title = (card: Card): string => cardText(card).split("\n")[2]!;
-  expect([title(base), words(base)]).toEqual(['title: "sleep 5"', "\n2025-12-04 10:42 UTC 正在运行 / Running\n"]);
+  expect([title(base), words(base), words(base, false)]).toEqual(['title: "sleep 5"', "\n正在运行，开始于 2025-12-04 10:42 UTC\n", "\nRunning, started 2025-12-04 10:42 UTC\n"]);
   const end = "2025-12-04T10:47:00.000Z";
-  expect([
-    words({ ...base, status: "exited", exit: 0, end }), words({ ...base, status: "exited", exit: 1, end }), words({ ...base, status: "failed", end }),
-    words({ ...base, status: "killed", end }), words({ ...base, status: "cut", end }),
-  ].map((one) => one.trim())).toEqual(["2025-12-04 10:47 UTC 已完成 / Done", "2025-12-04 10:47 UTC 失败 / Failed", "2025-12-04 10:47 UTC 失败 / Failed", "2025-12-04 10:47 UTC 已停止 / Stopped", "2025-12-04 10:47 UTC 已停止 / Stopped"]);
+  const ended: Card[] = [{ ...base, status: "exited", exit: 0, end }, { ...base, status: "exited", exit: 1, end }, { ...base, status: "failed", end }, { ...base, status: "killed", end }, { ...base, status: "cut" }];
+  expect(ended.map((one) => words(one, false).trim())).toEqual(["Done, ended 2025-12-04 10:47 UTC", "Failed, ended 2025-12-04 10:47 UTC", "Failed, ended 2025-12-04 10:47 UTC", "Stopped, ended 2025-12-04 10:47 UTC", "Stopped, started 2025-12-04 10:42 UTC"]);
+  expect(ended.map((one) => words(one).trim())).toEqual(["已完成，结束于 2025-12-04 10:47 UTC", "失败，结束于 2025-12-04 10:47 UTC", "失败，结束于 2025-12-04 10:47 UTC", "已停止，结束于 2025-12-04 10:47 UTC", "已停止，开始于 2025-12-04 10:42 UTC"]);
   expect(title({ ...base, command: "x".repeat(100) })).toBe(`title: "${"x".repeat(80)}…"`);
   expect(title({ ...base, command: "make build\nmake test" })).toBe('title: "make build…"');
   expect(readCard(base.file, cardText({ ...base, command: "make build\nmake test" }))).toEqual({ ...base, command: "make build\nmake test" });
