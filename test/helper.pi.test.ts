@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, expect, it, vi } from "vitest";
@@ -99,7 +100,8 @@ it("a helper's card whose pi is gone without a word is drawn stopped at cx's nex
   const tab = join(home, "tenant", "board", "seller", TAB);
   mkdirSync(tab, { recursive: true });
   const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-  const at = Date.now() - 60_000;
+  // Half way between the computer's start and now: a job from before that start is gone, and a fresh computer is up under a minute.
+  const at = Date.now() - uptime() * 500;
   const card = (pid: number): Card => ({ file: fileOf(pid, "bg1", at, true), log: "/tmp/x.log", pid, job: "bg1", command: "sleep 9", start: new Date(at).toISOString(), status: "running", runner: "buy-box", session: "s" });
   for (const one of [card(dead), card(process.pid)]) writeFileSync(join(tab, one.file), cardText(one));
   const cx = await pi(home);

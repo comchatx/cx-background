@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- What 0.3.0 says; 0.3.0 was not released, since one of its tests failed on a computer up for less than a minute.
+
 ## 0.3.0
 
 - A background command a helper starts has its row on the 后台任务 page, with the helper's name and face (`runner`, `who`), on its asker's board. It keeps the same time limit, and the helper is told when it reaches it or was lost. Before, a helper's commands were listed nowhere, had no limit and were not told.
