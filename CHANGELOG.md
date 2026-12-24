@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- The skill calls cx's computer that, and no longer "the box", and says that it is in the cloud and not the seller's own.
+
 ## 0.3.1
 
 - What 0.3.0 says; 0.3.0 was not released, since one of its tests failed on a computer up for less than a minute.

@@ -30,7 +30,7 @@ it("is @comchatx/cx-background, and its skill says how it installs, that it need
   expect([manifest()["name"], manifest()["repository"]["url"]]).toEqual(["@comchatx/cx-background", "git+https://github.com/comchatx/cx-background.git"]);
   const { loader } = await loadPackage(ROOT);
   const [skill] = loader.getSkills().skills;
-  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-background` run in /tenant (without -l it is gone at the box's next start)");
+  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-background` run in /tenant (without -l it is gone at cx's computer's next start)");
   expect(skill!.description).toContain("cx-background needs `pi-background`: where no `bg_run` tool is there, it is not installed");
 });
 

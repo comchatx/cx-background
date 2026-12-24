@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-background",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Lets cx keep working while long commands run.",
   "license": "MIT",
   "author": "ComChatX",
