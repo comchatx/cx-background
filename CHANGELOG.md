@@ -2,7 +2,7 @@
 
 ## 0.3.2
 
-- The skill calls cx's computer that, and no longer "the box".
+- The skill calls cx's computer that, and no longer "the box", and says that it is in the cloud and not the seller's own.
 
 ## 0.3.1
 

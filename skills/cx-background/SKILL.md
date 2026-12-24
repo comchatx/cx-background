@@ -1,6 +1,6 @@
 ---
 name: cx-background
-description: "Commands that run on in the background in cx's computer - a long download, build, report pull or test run: a bash command still running after 120 s, or a `bg_run` job - run by `pi-background`, which cx-background needs; what its own words miss here: each job's time limit, what the seller sees and can stop, and what a reload or a new conversation does to a running job. cx-background needs `pi-background`: where no `bg_run` tool is there, it is not installed, and the seller installs it in Plugins, which installs it with cx-background. cx-background installs from Plugins, or with `pi install -l npm:@comchatx/cx-background` run in /tenant (without -l it is gone at the computer's next start)."
+description: "Commands that run on in the background in cx's computer (cx 的电脑), in the cloud and not the seller's own - a long download, build, report pull or test run: a bash command still running after 120 s, or a `bg_run` job - run by `pi-background`, which cx-background needs; what its own words miss here: each job's time limit, what the seller sees and can stop, and what a reload or a new conversation does to a running job. cx-background needs `pi-background`: where no `bg_run` tool is there, it is not installed, and the seller installs it in Plugins, which installs it with cx-background. cx-background installs from Plugins, or with `pi install -l npm:@comchatx/cx-background` run in /tenant (without -l it is gone at cx's computer's next start)."
 ---
 
 ## Each job's time limit
@@ -26,7 +26,7 @@ description: "Commands that run on in the background in cx's computer - a long d
 
 ## Logs
 
-- Each job's log is at the path its report gives, under the system's temporary directory (`/tmp/pi-bg/`, unless `TMPDIR` names another). That is outside /tenant, so the log is gone at the computer's next start; only what is in /tenant outlasts it.
+- Each job's log is at the path its report gives, under the system's temporary directory (`/tmp/pi-bg/`, unless `TMPDIR` names another). That is outside /tenant, so the log is gone at cx's computer's next start; only what is in /tenant outlasts it.
 
 ## Helpers
 
